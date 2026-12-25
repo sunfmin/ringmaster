@@ -196,24 +196,47 @@ fn Crew::set(
   params : Array[@moondb.Value],
   when~ : String = "1",
 ) -> Bool raise {
-  let read = "SELECT \{columns} FROM workers WHERE id = ? AND (\{when})"
   let (held, _) = self.store.write(dry_run=false, tx => {
-    guard tx.query(read, [Int64(id)]) is [row, ..] else { return false }
-    let before = worker_of(row)
-    tx.execute("UPDATE workers SET \{sets} WHERE id = ?", [..params, Int64(id)])
-    let after = worker_of(
-      tx.query("SELECT \{columns} FROM workers WHERE id = ?", [Int64(id)])[0],
-    )
-    clock(tx, id, before.state, after.state)
-    tx.change(
-      kind="worker",
-      id=id.to_string(),
-      from=Some(before.json()),
-      to=Some(after.json()),
-    )
-    true
+    change(tx, id, sets, params, when~)
   })
   held
+}
+
+///|
+/// `Crew::set` in a transaction that writes more.
+fn change(
+  tx : @db.Tx,
+  id : Int64,
+  sets : String,
+  params : Array[@moondb.Value],
+  when~ : String,
+) -> Bool raise {
+  let read = "SELECT \{columns} FROM workers WHERE id = ?"
+  guard tx.query("\{read} AND (\{when})", [Int64(id)]) is [row, ..] else {
+    return false
+  }
+  let before = worker_of(row)
+  tx.execute("UPDATE workers SET \{sets} WHERE id = ?", [..params, Int64(id)])
+  let after = worker_of(tx.query(read, [Int64(id)])[0])
+  clock(tx, id, before.state, after.state)
+  tx.change(
+    kind="worker",
+    id=id.to_string(),
+    from=Some(before.json()),
+    to=Some(after.json()),
+  )
+  true
+}
+
+///|
+/// Makes the worker `id` wait for those of `after`.
+fn need(tx : @db.Tx, id : Int64, after : Array[Int64]) -> Unit raise {
+  for need in after {
+    tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
+      Int64(id),
+      Int64(need),
+    ])
+  }
 }
 
 ///|
@@ -317,15 +340,23 @@ fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
 }
 
 ///|
+/// The files that are the worker's, as it is told them.
+fn Worker::theirs(self : Worker) -> String {
+  if self.files.is_empty() {
+    "whatever the task needs"
+  } else {
+    self.files.join(", ")
+  }
+}
+
+///|
 /// What a worker is told: its task, whose files are whose, and the rules
 /// that keep a crew in one directory fast.
 fn Crew::brief(self : Crew, worker : Worker) -> String raise {
+  // An edit may have come since `worker` was read.
+  let { task, files, .. } = self.get(worker.id)
+  let worker = { ..worker, task, files, }
   let others = self.beside(worker.id, worker.dir)
-  let files = if worker.files.is_empty() {
-    "whatever the task needs"
-  } else {
-    worker.files.join(", ")
-  }
   let others = others.map(w => {
     let files = if w.files.is_empty() { "" } else { " (\{w.files.join(", ")})" }
     "\{w.name}\{files}"
@@ -350,7 +381,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|TASK
     $|\{worker.task}\{before}
     $|
-    $|YOUR FILES: \{files}
+    $|YOUR FILES: \{worker.theirs()}
     $|OTHER WORKERS, editing this same directory right now: \{others}
     $|
     $|RULES, all of them for speed
@@ -450,12 +481,7 @@ fn Crew::insert(
     from=None,
     to=Some(worker.json()),
   )
-  for need in after {
-    tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
-      Int64(worker.id),
-      Int64(need),
-    ])
-  }
+  need(tx, worker.id, after)
   worker.id
 }
 
@@ -490,6 +516,14 @@ async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
     return
   }
   errdefer self.news(worker.id, "exited", from="state = 'starting'")
+  // An edit while it was picked may have named other engines: again, then.
+  if self.get(worker.id).wish != worker.wish {
+    self.set(worker.id, "state = 'queued', started_at = ?", [
+      Int64(worker.started_at),
+    ])
+    |> ignore
+    return self.begin(self.get(worker.id))
+  }
   self.launch(worker, picked, self.brief(worker)) |> ignore
 }
 
@@ -531,26 +565,13 @@ async fn Crew::start(
   let (id, _) = self.store.write(dry_run=false, tx => {
     self.insert(tx, crew, dir, task, after)
   })
-  let warnings = []
-  for other in self.beside(id, dir) {
-    for file in @crew.overlap(task.files, other.files) {
-      warnings.push(
-        Json::string(
-          "`\{file}` is also worker \{other.id}'s (\{other.name}): both may edit it",
-        ),
-      )
-    }
-  }
+  let warnings = self.shared(self.get(id))
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
     self.begin(worker)
     self.settle(id)
   }
-  let json = self.json(self.get(id))
-  if json is Object(fields) {
-    fields["warnings"] = Json::array(warnings)
-  }
-  said(json)
+  self.warned(id, warnings)
 }
 
 ///|
@@ -592,14 +613,11 @@ async fn Crew::plan(
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
-        let need = match names.search(name) {
-          Some(j) => ids[j]
-          None => earlier[name]
-        }
-        tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
-          Int64(ids[i]),
-          Int64(need),
-        ])
+        let first = names
+          .search(name)
+          .map(j => ids[j])
+          .unwrap_or_else(() => earlier[name])
+        need(tx, ids[i], [first])
       }
     }
     ids
@@ -625,11 +643,11 @@ async fn Crew::retry(
 ) -> @core.Answer {
   let worker = self.find(name)
   let id = worker.id
-  let wish = if engines.is_empty() { worker.wish } else { choices(engines) }
+  let wish = choices(engines)
   let set = self.set(
     id,
-    "state = 'queued', wish = ?, engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
-    [kept(wish)],
+    "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
+    [if wish.is_empty() { Null } else { kept(wish) }],
     when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
   )
   guard set else {
@@ -693,7 +711,7 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
     (None, Some(worker)) => worker.crew
     (None, None) => raise no_worker("any")
   }
-  let (workers, answers) = self.store.read(tx => {
+  let (workers, answers, edits) = self.store.read(tx => {
     let workers = tx
       .query("SELECT \{columns} FROM workers WHERE crew = ? ORDER BY id", [
         Text(crew),
@@ -713,7 +731,25 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
         }
         json
       })
-    (workers, answers)
+    let edits = tx
+      .query(
+        "SELECT worker, name, what, edits.task FROM edits JOIN workers ON workers.id = worker WHERE crew = ? ORDER BY edits.id",
+        [Text(crew)],
+      )
+      .map(row => {
+        let json : Json = {
+          "worker": Json::string(row.int64(0).to_string()),
+          "name": Json::string(row.text(1)),
+          "what": Json::string(row.text(2)),
+          "task_before": if row.is_null(3) {
+            Json::null()
+          } else {
+            Json::string(row.text(3))
+          },
+        }
+        json
+      })
+    (workers, answers, edits)
   })
   if workers.is_empty() {
     raise no_crew(crew)
@@ -722,6 +758,7 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
     "crew": Json::string(crew),
     "workers": Json::array(workers.map(w => self.with_run(w))),
     "answers": Json::array(answers),
+    "edits": Json::array(edits),
   })
 }
 
@@ -925,7 +962,7 @@ async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
     book_limit(account)
   }
   self.measure(id)
-  let picked = Some(self.pick(worker.wish)) catch { _ => None }
+  let picked = Some(self.pick(self.get(id).wish)) catch { _ => None }
   guard picked is Some(picked) &&
     (picked.account is None || picked.account != worker.account) else {
     self.news(id, "limited", from="state = 'starting'")
@@ -1053,12 +1090,18 @@ fn Crew::news_of(
 async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
   let id = self.find(name).id
   let worker = self.listening(id)
+  // Kept with the task, for an engine that takes it over.
+  let added = if worker.state == "asking" {
+    "\n\nASKED OF THE DIRECTOR: \{worker.result.unwrap_or("")}\nITS ANSWER: \{text}"
+  } else {
+    "\n\nLATER, FROM THE DIRECTOR: \{text}"
+  }
   // Before the text is typed, so a quick report is not overwritten.
   let set = self.set(
     id,
-    "state = 'working', result = NULL, told = 0, nudged = 0, idle_since = NULL",
-    [],
-    when="state NOT IN ('queued', 'starting', 'stopped', 'exited') AND block != ''",
+    "\{again}, task = task || ?",
+    [Text(added)],
+    when=hears,
   )
   guard set else { raise gone(self.get(id)) }
   if worker.state == "asking" {
@@ -1070,11 +1113,25 @@ async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
     })
     |> ignore
   }
+  self.say(worker, text)
+  said(self.json(self.get(id)))
+}
+
+///|
+/// Sets a worker that is told more to work again.
+let again : String = "state = 'working', result = NULL, told = 0, nudged = 0, idle_since = NULL"
+
+///|
+/// Holds of a worker whose pane takes text.
+let hears : String = "state NOT IN ('queued', 'starting', 'stopped', 'exited') AND block != ''"
+
+///|
+/// Types `text`, the director's, at the worker.
+async fn Crew::say(self : Crew, worker : Worker, text : String) -> Unit {
   paste(
     worker.block,
-    "\{text}\n\n(From the director. The same rules hold; when finished, report again with `\{self.line("done", id)} --result-file -`.)",
+    "\{text}\n\n(From the director. The same rules hold; when finished, report again with `\{self.line("done", worker.id)} --result-file -`.)",
   )
-  said(self.json(self.get(id)))
 }
 
 ///|

@@ -119,6 +119,12 @@ fn logged(answers : Array[Json], answer : Json) -> String {
       "\{title(one)} asked:\n\{text(one, "question")}\nanswered:\n\{text(one, "answer")}",
     )
   }
+  if list(answer, "edits") is Some([_, ..] as edits) {
+    parts.push(
+      "TASKS CHANGED\n" +
+      edits.map(one => "\{title(one)}: \{text(one, "what")}").join("\n"),
+    )
+  }
   parts.join("\n\n")
 }
 

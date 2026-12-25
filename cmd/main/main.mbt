@@ -16,6 +16,7 @@ enum Command {
   List
   Show
   Stop
+  Edit
   Retry
   Take
   Log
@@ -209,7 +210,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Types a message at a worker, in its own conversation: an answer, a correction, or its next task.
           #|
-          #|It keeps its context, so a follow-up here is faster than a new `start`. The worker is `working` again, and its next report is news. One at work gets it as its engine queues a message typed meanwhile. It cannot be taken back. An answer to one that was `asking` is kept with its question, for `ringmaster log`. Answers the worker.
+          #|It keeps its context, so a follow-up here is faster than a new `start`. What you say is kept with the task, so another engine that takes it over is told it too. The worker is `working` again, and its next report is news. One at work gets it as its engine queues a message typed meanwhile. It cannot be taken back. An answer to one that was `asking` is kept with its question, for `ringmaster log`. Answers the worker.
         ),
         args=[
           @help.Arg::positional(
@@ -272,6 +273,71 @@ impl @help.Command for Command with fn help(self) {
             repeatable=true,
           ),
           @help.Arg::flag("all", help="Stop all of yours.", field=Switch),
+        ],
+      )
+    Edit =>
+      @help.CommandHelp::new(
+        "edit",
+        group=by_the_agent,
+        text=(
+          #|Changes a task, whatever its state, under the same id, so what comes after it still waits for it. Give only what changes: each option replaces what the task had, a list whole. For when the plan moves: a report that changes what comes next, a task that was wrong, one more to wait for.
+          #|
+          #|- A `queued` one: anything may change. With nothing left to wait for, it starts at once.
+          #|- One with a pane: a new text or new files are typed at its worker too, which goes on from its edits; one that was `done` works again. To add to the task or correct it, `ringmaster tell` is shorter, and is kept with the task as well. A new `--engine` holds from its next start: to move it now, `ringmaster stop --worker` it, then `ringmaster retry`.
+          #|- One `stopped`, `exited`, `limited` or `blocked`: what changed is kept for `ringmaster retry`. A new text or new files close the pane of the last two, which become `stopped`: they could go on with the task they had.
+          #|
+          #|To put a new task between two: `ringmaster start` it `--after` the first, then `edit` the second to come `--after` the new one. A circle is refused, and changes nothing. `ringmaster log` lists the edits. Answers the worker, and a `warning:` for each file another has too.
+        ),
+        args=[
+          @help.Arg::positional(
+            "worker",
+            help="The worker: its id, or its name.",
+            field=Text,
+          ),
+          @help.Arg::option(
+            "task",
+            help="The task, whole, in place of the one it had.",
+            value_name="TEXT",
+            field=Optional(Text),
+          ),
+          @help.Arg::option(
+            "task-file",
+            help="A file that holds the task; `-` for stdin.",
+            value_name="PATH",
+            field=Optional(Text),
+          ),
+          @help.Arg::option(
+            "file",
+            help="A file or directory the worker is to edit; repeatable.",
+            value_name="PATH",
+            field=List(Text),
+            repeatable=true,
+          ),
+          @help.Arg::option(
+            "after",
+            help="A worker, by id or name, that must be done first; repeatable. Not for one that has a pane.",
+            value_name="WORKER",
+            field=List(Text),
+            repeatable=true,
+          ),
+          @help.Arg::flag(
+            "no-after",
+            help="It waits for none any more.",
+            field=Switch,
+          ),
+          @help.Arg::option(
+            "engine",
+            help="What to run it on, in order of preference, as for `start`.",
+            value_name="ENGINE[/MODEL]",
+            field=List(Text),
+            repeatable=true,
+          ),
+          @help.Arg::option(
+            "kind",
+            help="What sort of task it is, as for `start`.",
+            value_name="KIND",
+            field=Optional(Text),
+          ),
         ],
       )
     Retry =>
@@ -527,6 +593,7 @@ fn manual() -> @help.Help[Command] {
       List,
       Show,
       Stop,
+      Edit,
       Retry,
       Take,
       Log,

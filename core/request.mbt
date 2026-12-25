@@ -19,6 +19,8 @@ pub(all) enum Request {
   Show(worker~ : String)
   /// `stop`, as `--help` says.
   Stop(worker~ : Array[String], all~ : Bool)
+  /// `edit`, as `--help` says.
+  Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?)
   /// `retry`, as `--help` says.
   Retry(worker~ : String, engine~ : Array[String])
   /// `take`, as `--help` says.
@@ -66,6 +68,8 @@ pub impl ToJson for Request with fn to_json(self) {
     Show(worker~) => @help.tagged("show", [("worker", ToJson::to_json(worker))])
     Stop(worker~, all~) =>
       @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all))])
+    Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~) =>
+      @help.tagged("edit", [("worker", ToJson::to_json(worker)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("file", ToJson::to_json(file)), ("after", ToJson::to_json(after)), ("no_after", ToJson::to_json(no_after)), ("engine", ToJson::to_json(engine)), ("kind", @help.nullable(kind))])
     Retry(worker~, engine~) =>
       @help.tagged("retry", [("worker", ToJson::to_json(worker)), ("engine", ToJson::to_json(engine))])
     Take(crew~) => @help.tagged("take", [("crew", ToJson::to_json(crew))])
@@ -102,6 +106,8 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("show", None) => Show(worker=fields.need("worker"))
     ("stop", None) =>
       Stop(worker=fields.need("worker"), all=fields.or("all", false))
+    ("edit", None) =>
+      Edit(worker=fields.need("worker"), task=fields.optional("task"), task_file=fields.optional("task_file"), file=fields.need("file"), after=fields.need("after"), no_after=fields.or("no_after", false), engine=fields.need("engine"), kind=fields.optional("kind"))
     ("retry", None) =>
       Retry(worker=fields.need("worker"), engine=fields.need("engine"))
     ("take", None) => Take(crew=fields.need("crew"))

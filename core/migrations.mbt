@@ -70,4 +70,15 @@ pub let migrations : Array[String] = [
     #|);
     #|CREATE INDEX runs_worker ON runs (worker);
   ),
+  // What an edit changed, in words, and the task's text before it when that
+  // did.
+  (
+    #|CREATE TABLE edits (
+    #|  id INTEGER PRIMARY KEY AUTOINCREMENT,
+    #|  worker INTEGER NOT NULL,
+    #|  what TEXT NOT NULL,
+    #|  task TEXT,
+    #|  at INTEGER NOT NULL
+    #|);
+  ),
 ]
