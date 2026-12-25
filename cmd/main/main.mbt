@@ -42,7 +42,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|The pane opens in a tab of your Rex session named by `--crew`, without taking the focus. Name the crew for the work, never `workers`: a person finds the tab by it. Workers of one crew share its tab, four to a tab, then `<crew> 2`. The engine runs its own interactive screen with every permission granted, so a person can watch it and type at it. The dialogs an engine opens as it starts (trust this folder, switch model) are answered for you: a start trusts `--dir`.
           #|
-          #|Start independent tasks at once, in parallel calls: there is no limit on how many. All your workers edit the one directory, whatever their crew: make no worktree, clone or copy for any of them. Another `--dir` is refused while one of them has a task unfinished or a pane open. Name each one's files with `--file`: the others are told them, and `warnings` names those another live worker has too. The worker is also told to run only the tests of what it changed, to leave errors in others' files alone, to work in no copy of the directory, to write nothing with git, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
+          #|Start independent tasks at once, in parallel calls: there is no limit on how many. All your workers edit the one directory, whatever their crew: make no worktree, clone or copy for any of them. Another `--dir` is refused while one of them has a task unfinished or a pane open. Name with `--file` the files each is mainly responsible for: the others are told them. They are no fence: every worker is told that it may edit any file its task needs, in small exact edits, beside the others. Each is also told to commit its own work, by file name, where the directory is in a git repository, and never to push, switch branch, stash, reset, restore, rebase or amend; to run only the tests of what it changed, to leave errors in others' lines alone, to work in no copy of the directory, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
           #|
           #|You know the task, so choose what runs it: read `ringmaster engines` for what has quota and `ringmaster stats` for what was quick and used few tokens on tasks of its kind, then give `--engine`, the best for the task first, then what will do. When a worker runs out of quota, `wait` hands its task to the next of these; with none left you are told, `limited`, and choose again.
           #|
@@ -54,7 +54,7 @@ impl @help.Command for Command with fn help(self) {
           #|TASK
           #|```
           #|
-          #|Answers a line: the worker's id, its state, its engine and its tab, and a `warning:` for each file another has too. A worker's state is `working`, `done` (it reported), `asking` (it has a question), `blocked` (its engine shows a dialog `ringmaster` does not know), `silent` (it stopped with no report, though nudged), `limited` (out of quota, and no other engine has any), `exited` (its pane or engine is gone), `stopped`, or `queued` (it waits for others: `--after`, or `ringmaster plan` for many at once).
+          #|Answers a line: the worker's id, its state, its engine and its tab, and a `note:` for each file another has too, which is no fault. A worker's state is `working`, `done` (it reported), `asking` (it has a question), `blocked` (its engine shows a dialog `ringmaster` does not know), `silent` (it stopped with no report, though nudged), `limited` (out of quota, and no other engine has any), `exited` (its pane or engine is gone), `stopped`, or `queued` (it waits for others: `--after`, or `ringmaster plan` for many at once).
         ),
         args=[
           @help.Arg::option(
@@ -90,7 +90,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "file",
-            help="A file or directory the worker is to edit; repeatable.",
+            help="A file or directory the worker is mainly responsible for, not a fence; repeatable.",
             value_name="PATH",
             field=List(Text),
             repeatable=true,
@@ -142,9 +142,9 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:` and `engine:`, comma lists, and `kind:`, a word (as `--kind` for `start`); `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
           #|
-          #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` only where a task needs the other's result, or edits the same files.
+          #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` where a task needs the other's result. Sharing a file is no reason for it; but tasks that each rewrite much of the same module would redo each other's work, so put one after the other.
           #|
-          #|Answers each task on a line, and a `warning:` for each file two of them claim that may run at once.
+          #|Answers each task on a line, and a `note:` for each file given to two that may run at once, which is no fault.
         ),
         args=[
           @help.Arg::option(
@@ -180,7 +180,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|Answers each worker with news and its report whole, then who still works. With none at work and none that can start, it answers at once, naming the queued ones and what each waits for. With no quota left on any engine and none at work, it is refused `no_engine`; the tasks stay queued. A wait that times out answers `no news`, exit 19.
           #|
-          #|On `done`, read its report; give the worker more with `tell`, or leave it. On `asking`, answer with `tell`. On `blocked` or `silent`, read `ringmaster show`, then `tell`, or press keys in its pane with `rex send-key`. On `limited` (what has quota is in the answer) or `exited`, `ringmaster retry` it: those queued after it wait for it.
+          #|On `done`, read its report; give the worker more with `tell`, or leave it. When the report says a commit holds another worker's edits, `tell` that worker at once, so it commits the rest soon. On `asking`, answer with `tell`. On `blocked` or `silent`, read `ringmaster show`, then `tell`, or press keys in its pane with `rex send-key`. On `limited` (what has quota is in the answer) or `exited`, `ringmaster retry` it: those queued after it wait for it.
         ),
         args=[
           @help.Arg::option(
@@ -262,7 +262,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Closes the panes of workers, ending their engines. What they edited stays. One that was `done` stays done, so what comes after it still starts; a queued one never starts.
           #|
-          #|When all have reported: run the tests of the whole once, commit, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
+          #|When all have reported: finish the work as step 4 of `ringmaster --help` says, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
         ),
         args=[
           @help.Arg::option(
@@ -286,7 +286,7 @@ impl @help.Command for Command with fn help(self) {
           #|- One with a pane: a new text or new files are typed at its worker too, which goes on from its edits; one that was `done` works again. To add to the task or correct it, `ringmaster tell` is shorter, and is kept with the task as well. A new `--engine` holds from its next start: to move it now, `ringmaster stop --worker` it, then `ringmaster retry`.
           #|- One `stopped`, `exited`, `limited` or `blocked`: what changed is kept for `ringmaster retry`. A new text or new files close the pane of the last two, which become `stopped`: they could go on with the task they had.
           #|
-          #|To put a new task between two: `ringmaster start` it `--after` the first, then `edit` the second to come `--after` the new one. A circle is refused, and changes nothing. `ringmaster log` lists the edits. Answers the worker, and a `warning:` for each file another has too.
+          #|To put a new task between two: `ringmaster start` it `--after` the first, then `edit` the second to come `--after` the new one. A circle is refused, and changes nothing. `ringmaster log` lists the edits. Answers the worker, and a `note:` for each file another has too, which is no fault.
         ),
         args=[
           @help.Arg::positional(
@@ -308,7 +308,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "file",
-            help="A file or directory the worker is to edit; repeatable.",
+            help="A file or directory the worker is mainly responsible for, not a fence; repeatable.",
             value_name="PATH",
             field=List(Text),
             repeatable=true,
@@ -427,7 +427,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Reports a worker's task finished: `wait` tells its director. The worker is told this line with its task.
           #|
-          #|The report says what it changed, what it tested, and what is left. Answers the worker. Run again, the last report stands.
+          #|The report says what it changed, the hashes of its commits, what it tested, and what is left. Answers the worker. Run again, the last report stands.
         ),
         args=[
           @help.Arg::positional(
@@ -554,15 +554,15 @@ fn manual() -> @help.Help[Command] {
     text=(
       #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. A worker in a second directory is refused.
       #|
-      #|1. Split the work into tasks that touch different files, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
+      #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
       #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
-      #|4. When all are done, run the whole test suite once, commit, and `ringmaster stop --all`.
+      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, read the diff of the whole, run the whole test suite or gate once, and `ringmaster stop --all`. Push only what is green, and only if the person asked for a push.
       #|
       #|For more tasks than run at once, or some that need others first, `ringmaster plan` queues them all, and `wait` starts each in its turn. When the person has left you to it, do not stop for them:
       #|
       #|- Decide what a worker asks yourself, and `tell` it. Leave for the person only what spends money, deletes what cannot be made again, or is seen outside this machine; the tasks that do not need it go on.
-      #|- As each part that builds and passes its own tests is done, commit its files alone (`git commit -- <files>`), and push nothing. Then `ringmaster stop --worker` it, to free its pane.
+      #|- As each worker is done, with its work committed and nothing more for it, `ringmaster stop --worker` it, to free its pane.
       #|- At the end, tell the person what `ringmaster log` answers: what was done, and what you decided; and `ringmaster stats --crew` what it took.
       #|
       #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/ringmaster/ringmaster.db` (`~/.local/share` when unset), or `--db`, or `RINGMASTER_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction, and its `--dry-run` runs it and rolls it back. A read answers the store's cursor, which `ringmaster changes --since` follows on from.

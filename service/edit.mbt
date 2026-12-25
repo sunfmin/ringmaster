@@ -92,7 +92,7 @@ async fn Crew::amend_live(
     let now = self.get(id)
     self.say(
       worker,
-      "The director changed your task. This takes the place of the one you had; go on from your edits, and undo those it no longer wants.\n\nTASK\n\{now.task}\n\nYOUR FILES: \{now.theirs()}",
+      "The director changed your task. This takes the place of the one you had; go on from your edits, and take out by hand those it no longer wants, committed ones too. The rules you were given stand.\n\nTASK\n\{now.task}\n\n\{now.theirs()}",
     )
   }
 }
@@ -195,14 +195,14 @@ fn Crew::amend(
 }
 
 ///|
-/// A warning for each file of `worker` that another at work beside it has.
+/// A note for each file of `worker` that another at work beside it has too.
 fn Crew::shared(self : Crew, worker : Worker) -> Array[Json] raise {
   let warnings = []
   for other in self.beside(worker.id, worker.dir) {
     for file in @crew.overlap(worker.files, other.files) {
       warnings.push(
         Json::string(
-          "`\{file}` is also worker \{other.id}'s (\{other.name}): both may edit it",
+          "`\{file}` is also worker \{other.id}'s (\{other.name}): no fault, both may edit it",
         ),
       )
     }

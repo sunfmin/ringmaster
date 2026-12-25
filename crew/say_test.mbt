@@ -38,7 +38,7 @@ test "a refusal is told with its fix" {
 }
 
 ///|
-test "a start names its engine, its tab and each warning" {
+test "a start names its engine, its tab and each note" {
   assert_eq(
     @crew.say({
       "worker": "4",
@@ -52,7 +52,7 @@ test "a start names its engine, its tab and each warning" {
       "files": [],
       "warnings": ["`a` is also worker 1's"],
     }),
-    "worker 4 \"form\": working, on claude opus (account felix), in the tab \"login page\"\nwarning: `a` is also worker 1's",
+    "worker 4 \"form\": working, on claude opus (account felix), in the tab \"login page\"\nnote: `a` is also worker 1's",
   )
 }
 
