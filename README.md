@@ -2,6 +2,10 @@
 
 `ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in panes of a Rex tab named for the work, all editing one directory in parallel for speed.
 
+## Install
+
+`brew install sunfmin/tap/ringmaster` (macOS arm64, Linux). It runs its workers in panes of the Rex terminal, so run it from one; `ringmaster doctor` says what is missing.
+
 ## Worked example
 
 Start two workers on disjoint files in the current workspace, wait for news, answer a question, and close the panes when done:
@@ -37,3 +41,7 @@ See [GLOSSARY.md](GLOSSARY.md) for terms, and [the skill](skills/ringmaster/SKIL
 ## Develop
 
 `./gate.sh` is the definition of "may land": the same for a person and for factorium. How the tool is built is `tide-cli help all`.
+
+## License
+
+[MIT](LICENSE)

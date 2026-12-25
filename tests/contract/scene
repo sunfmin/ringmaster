@@ -1,0 +1,102 @@
+#!/bin/sh
+# Plays one scene, `scene <program> <name>`, against a stand-in or its real
+# program, and prints only what ringmaster reads of the answers
+# (service/outside.mbt, service/crew.mbt), so truefit can compare the two.
+# The real rex runs in a tab of the scene's own, closed at its end; the real
+# stablehand keeps an empty register in the scene's directory, but in the two
+# scenes that read this host's (`picked`, `windows`), which change nothing.
+set -u
+program=$1
+scene=$2
+here=$PWD
+export STANDIN_DIR="$here/standin"
+mkdir -p "$STANDIN_DIR"
+
+# Whether a call passes: ringmaster tells 0 from the rest, and no more.
+passes() {
+  said=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "$said: passes"; else echo "$said: fails"; fi
+}
+
+tab() {
+  "$program" window new "ringmaster contract" ${REX_BLOCK:+-s "$REX_BLOCK"} \
+    -c "$here" --focus=false --json -- "$@"
+}
+
+pane_of() { jq -r '.block_ids[0]'; }
+
+case $scene in
+panes)
+  first=$(tab cat | pane_of)
+  trap '"$program" block close "$first" >/dev/null 2>&1' EXIT
+  second=$("$program" split -b "$first" --split=right -c "$here" --label two \
+    --focus=false --json -- cat | pane_of)
+  [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] && echo "two panes"
+  passes rename "$program" block rename "$first" one
+  "$program" block call -b "$first" size | jq -c '[.columns, .rows] | map(type)'
+  "$program" block call -b "$first" process | jq -c '.last_exit | type'
+  "$program" block call -b "$first" program_status | jq -c '.records | type'
+  printf 'hello' | passes send "$program" send -b "$first"
+  passes key "$program" send-key -b "$first" enter
+  passes capture "$program" capture -b "$first" --trim
+  passes close "$program" block close "$second"
+  for call in "capture -b $second --trim" "block call -b $second size" \
+    "block rename $second x" "send-key -b $second enter" "block close $second" \
+    "split -b $second --split=right --focus=false --json -- cat"; do
+    # shellcheck disable=SC2086 # the words of one call
+    passes "closed, ${call%%"$second"*}" "$program" $call
+  done
+  printf 'hello' | passes "closed, send" "$program" send -b "$second"
+  ;;
+ended)
+  pane=$(tab sh -c 'exit 7' | pane_of)
+  trap '"$program" block close "$pane" >/dev/null 2>&1' EXIT
+  tries=0
+  while [ "$tries" -lt 50 ]; do
+    ended=$("$program" block call -b "$pane" process | jq -c '.last_exit | type')
+    [ "$ended" = '"object"' ] && break
+    tries=$((tries + 1))
+    sleep 0.1
+  done
+  echo "last_exit: $ended"
+  ;;
+own)
+  # A pane named by nothing is the caller's own.
+  pane=$(tab cat | pane_of)
+  trap '"$program" block close "$pane" >/dev/null 2>&1' EXIT
+  REX_BLOCK=$pane passes "no name" "$program" block call -b "" size
+  ;;
+whoami) passes whoami "$program" whoami --json ;;
+unreachable)
+  export REX_SERVER="unix://$here/none.sock"
+  passes whoami "$program" whoami --json
+  passes window tab cat
+  ;;
+none)
+  export STABLEHAND_CONFIG_DIR="$here/register"
+  : >"$STANDIN_DIR/picks"
+  passes order "$program" order show
+  "$program" status | jq -c .
+  # Nothing picked: no engine, and why, a line each.
+  "$program" pick --engine codex |
+    jq -c '[.engine, (.why | type), (.why[0] | .engine, (.why | type))]'
+  ;;
+picked)
+  "$program" pick --engine claude-code |
+    jq -c '[.engine, (.account | type), (.model | type | IN("null", "string"))]'
+  ;;
+windows)
+  cat >"$STANDIN_DIR/status" <<'JSON'
+{"accounts":[{"name":"agy","engine":"agy","windows":[{"name":"gemini-5h","group":"Gemini Models","models":["gemini-x"],"used_percent":5,"resets_in":"4h 19m"}]}]}
+JSON
+  "$program" status |
+    jq -c '[.accounts[] | select(.engine == "agy")][0]
+      | [(.name, .engine | type), (.windows[0]
+        | .name, .group, .models, .models[0], .used_percent, .resets_in | type)]'
+  ;;
+*)
+  echo "scene: no scene \`$scene\`" >&2
+  exit 2
+  ;;
+esac

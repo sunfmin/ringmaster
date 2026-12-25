@@ -266,7 +266,7 @@ async test "a needed task that exits ends the wait, and its retry lets the rest 
     env.planned(chain) |> ignore
     @fs.write_text(
       "\{env.standin}/block:1.process",
-      "{\"running\":false,\"last_exit\":{\"code\":1}}",
+      "{\"last_exit\":{\"exit_code\":1}}",
     )
     let answer = env.relay([])
     assert_eq(states(answer, "events"), ["db:exited"])

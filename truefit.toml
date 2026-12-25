@@ -12,10 +12,57 @@ sources = ["docs/adr/*.md"]
 # check has run them already. A listing that fails fails `truefit check`.
 tests = "scripts/test-names.sh"
 
-# Each stand-in of a program the tool drives, declared as a [[standin]] with
-# the cases the real program answers (`truefit --help`, "truefit contract").
-# A stand-in goes in tests/standins/, where truefit looks unasked; one kept
-# anywhere else is found only once its directory is named here:
-#
-# [contract]
-# standins = ["<directory>"]
+# Each stand-in of a program the tool drives, with the cases the real program
+# answers (`truefit --help`, "truefit contract"). Each case is a scene of
+# tests/contract/scene, which prints only what service/ reads.
+[[standin]]
+name = "rex"
+run = ["tests/contract/scene", "tests/standins/rex"]
+real = ["tests/contract/scene", "rex"]
+needs = "a running Rex, from one of its panes, and jq"
+ready = ["rex", "whoami", "--json"]
+version = ["rex", "--version"]
+faults = ["unreachable"]
+
+[[standin.case]]
+name = "panes-open-take-text-and-close"
+args = ["panes"]
+
+[[standin.case]]
+name = "a-pane-whose-program-ended"
+args = ["ended"]
+
+[[standin.case]]
+name = "a-pane-named-by-nothing-is-the-callers"
+args = ["own"]
+
+[[standin.case]]
+name = "whoami"
+args = ["whoami"]
+
+[[standin.case]]
+name = "no-server"
+fault = "unreachable"
+args = ["unreachable"]
+
+[[standin]]
+name = "stablehand"
+run = ["tests/contract/scene", "tests/standins/stablehand"]
+real = ["tests/contract/scene", "stablehand"]
+needs = "stablehand with an agy account read, a claude-code account with quota left, and jq"
+version = ["stablehand", "--version"]
+no_faults = { why = "it is optional: any call of it that fails is treated as stablehand not there, which the test without it on PATH holds", sha256 = "93c31c12447d2c8eea656438dda9a472d91bd1043f2b7c9009d8f26a43e226f0" }
+
+[[standin.case]]
+name = "an-empty-register"
+args = ["none"]
+
+[[standin.case]]
+name = "an-account-picked"
+args = ["picked"]
+ready = ["sh", "-c", "stablehand pick --engine claude-code | jq -e .account"]
+needs = "a claude-code account with quota left"
+
+[[standin.case]]
+name = "the-windows-of-an-account"
+args = ["windows"]

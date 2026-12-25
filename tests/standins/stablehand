@@ -152,7 +152,8 @@ if ($cmd eq 'pick') {
         : 'null';
       return qq({"engine":"$eng","model":$mod,"account":"$acc","why":[]}\n);
     }
-    return qq({"none":true,"until":null,"why":[]}\n);
+    my $kind = json_escape($want_norm // 'codex');
+    return qq({"none":true,"until":null,"why":[{"engine":"$kind","account":null,"why":"no $kind account has quota"}]}\n);
   });
   print $out;
   exit 0;

@@ -4,6 +4,10 @@ version = "0.1.0"
 
 readme = "README.md"
 
+license = "MIT"
+
+repository = "https://github.com/sunfmin/ringmaster"
+
 preferred_target = "native"
 
 description = "Directs Codex, agy and Claude Code workers side by side in Rex panes"

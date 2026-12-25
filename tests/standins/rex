@@ -89,6 +89,13 @@ sub init_block {
   write_file_str("$dir/$block.app",    "$app\n");
 }
 
+# A pane whose command is `sh -c 'exit N'` has ended, as Rex says it.
+sub ended_at_once {
+  my ($block, @cmd) = @_;
+  return unless @cmd == 3 && $cmd[2] =~ /^exit (\d+)$/;
+  write_file_str("$dir/$block.process", qq({"last_exit":{"exit_code":$1}}\n));
+}
+
 sub log_call {
   my ($extra) = @_;
   my $line = join(' ', 'rex', map { line_escape($_) } @ARGV);
@@ -112,6 +119,10 @@ if ($own ne '') {
   }
 }
 
+if (($ENV{TRUEFIT_FAULT} // '') eq 'unreachable') {
+  print STDERR "Error: no Rex server is running\n";
+  exit 4;
+}
 if (-f "$dir/rex.fail") {
   my $msg = read_file_str("$dir/rex.fail");
   $msg = "rex failed\n" if !defined $msg || $msg eq '';
@@ -162,6 +173,7 @@ if ($cmd eq 'window') {
     my $b = next_id("$dir/.next_block");
     my $block = "block:$b";
     init_block($block, $app);
+    ended_at_once($block, @cmd_argv);
     return ("window:$w", $block);
   });
   print qq({"window_id":"$wid","block_ids":["$bid"],"revision":1}\n);
@@ -226,6 +238,15 @@ if ($cmd eq 'block') {
       return 1;
     });
     if (!$ok) {
+      print STDERR "not found: " . ($block // '') . "\n";
+      exit 3;
+    }
+    exit 0;
+  }
+
+  if ($sub eq 'rename') {
+    my $block = $args[0];
+    if (!with_lock(sub { log_call(); return block_exists($block); })) {
       print STDERR "not found: " . ($block // '') . "\n";
       exit 3;
     }

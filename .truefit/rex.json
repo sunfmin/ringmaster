@@ -1,0 +1,19 @@
+{
+  "by": "truefit 0.1.57",
+  "cases": {
+    "a-pane-named-by-nothing-is-the-callers": "agree",
+    "a-pane-whose-program-ended": "agree",
+    "no-server": "agree",
+    "panes-open-take-text-and-close": "agree",
+    "whoami": "agree"
+  },
+  "date": "2026-12-25",
+  "digest": "ccae632fd6f80607785c8f033d75b69f4ea65d003ee00fc0764eb16f811d3637",
+  "inputs": {
+    "tests/contract/scene": "11ea3013f39f8983ee274f2ff078f9217a08f36c219c12d5066eca122e8e7ce6",
+    "tests/standins/rex": "780cf47bde12f34e00e719ada040ed4065aad6c8503ead1962c017c0ccc6dc2b",
+    "truefit.toml [[standin]]": "15d8e63b4f49eecc68b169f6312ce5bde76c165946bd1c0d52a6f42ad26ebab7"
+  },
+  "target": null,
+  "version": ""
+}
