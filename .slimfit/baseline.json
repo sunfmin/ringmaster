@@ -36,6 +36,14 @@
       "end": 316,
       "hash": "71d3e46a09435d5b",
       "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by `each run keeps its time at work and its tokens, and stats compares them by kind` and `without stablehand the crew runs on the engines' own logins, and passes over one at its limit` (cmd/main/stats_wbtest.mbt)"
+    },
+    {
+      "suite": "moonbit",
+      "file": "service/edit.mbt",
+      "start": 25,
+      "end": 224,
+      "hash": "2b974f5e0e506ce8",
+      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/edit_wbtest.mbt: `a queued task is edited under its own id, and starts as it then stands`, `what a task waits for is edited: a circle changes nothing, and with nothing left it starts`, `a worker at work is told its new task, and one that takes it over gets that and what was told`"
     }
   ],
   "kept_mutants": [
