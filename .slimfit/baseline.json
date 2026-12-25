@@ -12,6 +12,16 @@
   },
   "loosened": [],
   "kept": [],
+  "kept_spans": [
+    {
+      "suite": "moonbit",
+      "file": "service/crew.mbt",
+      "start": 39,
+      "end": 1278,
+      "hash": "7232642f7fd38b16",
+      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/crew_wbtest.mbt and queue_wbtest.mbt, which assert each command's answer and what reaches the panes: `done then wait tells the event once`, `wait nudges a pane that is idle with no report, then says silent`, `wait restarts a limited worker on the next pick`, `a chain relays itself under one wait, each told the report before it`"
+    }
+  ],
   "kept_mutants": [
     {
       "suite": "moonbit",
