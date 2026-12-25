@@ -63,6 +63,14 @@
       "reason": "Equivalent: circle is set just before this return, and amend raises on it before it reads held; nothing was written in the transaction yet."
     }
   ],
+  "kept_levels": [
+    {
+      "suite": "moonbit",
+      "metric": "uncovered_lines",
+      "level": 1331.0,
+      "reason": "The rise is the queue, plan, edit, stats and one-directory features in service, which run against rex and stablehand alone: the tests in cmd/main assert them through the built program, whose lines coverage does not see. The pure lines that rose with them, in crew and core, have fast tests now (1331 to 1212)."
+    }
+  ],
   "measured": {
     "moonbit": {
       "uncovered_lines": 1331,
