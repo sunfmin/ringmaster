@@ -1,7 +1,7 @@
 # Glossary
 
 - **Director**: The AI agent (or person) running `ringmaster` to dispatch tasks, wait on worker events, answer questions, and stop panes.
-- **Crew**: The workers started under one `--crew` title, which names their Rex tab for the work they share.
+- **Crew**: The workers started under one `--crew` title, which names their Rex tab for the work they share. All of a director's workers edit one directory at a time.
 - **Worker**: One interactive `codex`, `agy`, or `claude` session, launched through `stablehand` where there is one, tracked by numeric id, name, account, claimed files, and state (`working`, `done`, `asking`, `blocked`, `silent`, `exited`, `limited`, `stopped`, or `queued`).
 - **Pane**: A Rex block in the crew's tab hosting one worker's terminal session, created by `rex window new` or `rex split` and removed by `rex block close`.
 - **Event**: A worker update surfaced once by `ringmaster wait`, such as reporting `done`, asking via `ask`, going silent, hitting a usage limit, becoming blocked, or exiting.

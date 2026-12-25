@@ -452,3 +452,51 @@ async test "at a limit the task goes to the next engine it names, and `start --a
     assert_eq(obj_arr(parse_obj(out), "queued").length(), 1)
   })
 }
+
+///|
+async test "a director's workers share one directory: another is refused while one has a task or a pane" {
+  with_crew(env => {
+    let other = @fs.realpath(env.standin)
+    let start = (name : String, crew : String, dir : String) => {
+      [
+        "start", "--crew", crew, "--name", name, "--task", "Build it.", "--dir",
+        dir,
+      ]
+    }
+    let accepted = async fn(args : Array[String]) {
+      let (code, out, err) = env.run(args)
+      assert_eq((code, err), (0, ""), msg=out)
+    }
+    let refused = async fn(args : Array[String]) {
+      let (code, out, _) = env.run(args)
+      assert_eq(code, 2, msg=out)
+      assert_true(out.contains("one directory"), msg=out)
+    }
+    accepted(start("api", "shop", "."))
+    let brief = env.opened()[0]
+    assert_true(brief.contains("no worktree, clone or copy"), msg=brief)
+
+    // Neither another crew's title nor a plan gets round it.
+    let plan = "\{env.standin}/plan.txt"
+    @fs.write_text(plan, chain)
+    let planned = [
+      "plan", "--crew", "shop", "--plan-file", plan, "--dir", other,
+    ]
+    refused(start("ui", "shop", other))
+    refused(start("ui", "till", other))
+    refused(planned)
+    let (_, out, _) = env.run(["list"])
+    assert_eq(states(parse_obj(out), "workers"), ["api:working"])
+
+    // Done, its pane can still be told more; stopped, it holds nothing.
+    env.finish("api")
+    refused(planned)
+    accepted(["stop", "--worker", "api"])
+    accepted(start("ui", "shop", other))
+    accepted(["stop", "--worker", "ui"])
+    accepted(start("db", "shop", "."))
+    refused(["retry", "ui"])
+    accepted(["stop", "--worker", "db"])
+    accepted(["retry", "ui"])
+  })
+}

@@ -387,6 +387,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|RULES, all of them for speed
     $|- Run only the tests of what you changed. Never the full suite, never a gate, lint-all or release build: the director runs those once at the end.
     $|- An error in a file you did not touch is another worker's half-done edit. Do not fix it, do not wait for it: finish yours, and say so in your report.
+    $|- Edit in this directory, \{worker.dir}, where all the crew does: make no worktree, clone or copy of it to work in, though the task says to.
     $|- No git command that writes: no commit, stash, checkout, reset, branch or push. Delete nothing outside your task.
     $|- Do not ask for confirmation. Choose the sensible option and say which you chose.
     $|
@@ -445,6 +446,36 @@ async fn directory(dir : String?) -> String {
         fix="give one that is there",
       )
   }
+}
+
+///|
+/// Why no worker may start in `dir`, if so: this director's workers, but for
+/// `id`, are all in others, counting those with a task unfinished, or done
+/// with a pane that can be told more. Asked in the transaction that puts a worker there, so of two at once
+/// in two directories one is refused; raised after it, which would call it the
+/// store's fault.
+fn Crew::one_directory(
+  self : Crew,
+  tx : @db.Tx,
+  dir : String,
+  id~ : Int64 = 0,
+) -> Error? raise {
+  let held = tx
+    .query(
+      "SELECT \{columns} FROM workers WHERE director = ? AND id != ? AND state NOT IN ('stopped', 'exited') AND (state != 'done' OR block != '') ORDER BY id",
+      [Text(self.director), Int64(id)],
+    )
+    .map(worker_of)
+  guard held is [first, ..] && !held.iter().any(w => w.dir == dir) else {
+    return None
+  }
+  Some(
+    Refuse(
+      Usage,
+      message="your workers all edit one directory, \{first.dir} (worker \{first.id}, \{first.name}): none starts in \{dir}",
+      fix="give `--dir '\{first.dir}'`, and each worker files of its own there; for work elsewhere, wait until those are done, then `\{@core.binary} stop --all`",
+    ),
+  )
 }
 
 ///|
@@ -562,9 +593,13 @@ async fn Crew::start(
 ) -> @core.Answer {
   let dir = directory(dir)
   let after = task.after.map(name => self.find(name).id)
-  let (id, _) = self.store.write(dry_run=false, tx => {
-    self.insert(tx, crew, dir, task, after)
+  let (placed, _) = self.store.write(dry_run=false, tx => {
+    match self.one_directory(tx, dir) {
+      Some(error) => Err(error)
+      None => Ok(self.insert(tx, crew, dir, task, after))
+    }
   })
+  let id = placed.unwrap_or_error()
   let warnings = self.shared(self.get(id))
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
@@ -609,7 +644,10 @@ async fn Crew::plan(
       }
     }
   }
-  let (ids, _) = self.store.write(dry_run=false, tx => {
+  let (placed, _) = self.store.write(dry_run=false, tx => {
+    if self.one_directory(tx, dir) is Some(error) {
+      return Err(error)
+    }
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
@@ -620,8 +658,9 @@ async fn Crew::plan(
         need(tx, ids[i], [first])
       }
     }
-    ids
+    Ok(ids)
   })
+  let ids = placed.unwrap_or_error()
   let warnings = @crew.clashes(plan)
   if self.advance() is Some(Refuse(_, message~, ..)) {
     warnings.push(message)
@@ -644,12 +683,21 @@ async fn Crew::retry(
   let worker = self.find(name)
   let id = worker.id
   let wish = choices(engines)
-  let set = self.set(
-    id,
-    "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
-    [if wish.is_empty() { Null } else { kept(wish) }],
-    when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
-  )
+  let (placed, _) = self.store.write(dry_run=false, tx => {
+    if self.one_directory(tx, worker.dir, id~) is Some(error) {
+      return Err(error)
+    }
+    Ok(
+      change(
+        tx,
+        id,
+        "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
+        [if wish.is_empty() { Null } else { kept(wish) }],
+        when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
+      ),
+    )
+  })
+  let set = placed.unwrap_or_error()
   guard set else {
     raise Refuse(
       Usage,
