@@ -22,6 +22,8 @@ ringmaster wait --all
 ringmaster stop --all
 ```
 
+To queue many tasks with what each comes after, and leave them to run, use `ringmaster plan`; `ringmaster engines` shows which engine has quota to choose from.
+
 Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
 
 ## Use

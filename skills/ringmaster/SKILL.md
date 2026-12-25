@@ -1,6 +1,6 @@
 ---
 name: ringmaster
-description: Use when asked to direct, coordinate or split coding work among several AI agents at once (Codex, agy, Claude Code), to hand a task to another agent CLI and get its report back, or to have workers develop in parallel in Rex panes while you lead them.
+description: Use when asked to direct, coordinate or split coding work among several AI agents at once (Codex, agy, Claude Code), to hand a task to another agent CLI and get its report back, to have workers develop in parallel in Rex panes while you lead them, or to queue many tasks with dependencies and see them all through while the person is away.
 ---
 
 # ringmaster

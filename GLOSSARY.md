@@ -2,7 +2,10 @@
 
 - **Director**: The AI agent (or person) running `ringmaster` to dispatch tasks, wait on worker events, answer questions, and stop panes.
 - **Crew**: The workers started under one `--crew` title, which names their Rex tab for the work they share.
-- **Worker**: One interactive `codex`, `agy`, or `claude` session launched through `stablehand`, tracked by numeric id, name, account, claimed files, and state (`working`, `done`, `asking`, `blocked`, `silent`, `exited`, `limited`, or `stopped`).
+- **Worker**: One interactive `codex`, `agy`, or `claude` session launched through `stablehand`, tracked by numeric id, name, account, claimed files, and state (`working`, `done`, `asking`, `blocked`, `silent`, `exited`, `limited`, `stopped`, or `queued`).
 - **Pane**: A Rex block in the crew's tab hosting one worker's terminal session, created by `rex window new` or `rex split` and removed by `rex block close`.
 - **Event**: A worker update surfaced once by `ringmaster wait`, such as reporting `done`, asking via `ask`, going silent, hitting a usage limit, becoming blocked, or exiting.
 - **Brief**: The prompt passed to a worker on startup (`--task` or `--task-file`), paired with any `--file` paths it claims so overlapping edits can be warned on.
+- **Plan**: Tasks given to `ringmaster plan` at once, each naming those it comes **after**; the store is its only copy once queued.
+- **Queued**: A task with no pane yet, started by a running `wait` as soon as all it comes after are `done`.
+- **Choice**: An engine, with a model if any (`claude/opus`), a task may run on; the director gives them in order of preference.

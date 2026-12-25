@@ -83,6 +83,13 @@ if ($cmd eq 'order') {
   exit 0;
 }
 
+if ($cmd eq 'status') {
+  with_lock(sub { log_call(); });
+  my $raw = read_file_str("$dir/status");
+  print defined $raw ? $raw : qq({"accounts":[]}\n);
+  exit 0;
+}
+
 if ($cmd eq 'pick') {
   my $want_engine;
   while (@args) {

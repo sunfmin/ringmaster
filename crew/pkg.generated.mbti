@@ -7,11 +7,15 @@ import {
 }
 
 // Values
+pub fn clashes(Array[Planned]) -> Array[String]
+
 pub fn dialog(String) -> Dialog?
 
 pub fn limited(String) -> Bool
 
 pub fn overlap(Array[String], Array[String]) -> Array[String]
+
+pub fn parse_plan(String, Array[String]) -> Result[Array[Planned], Array[String]]
 
 pub fn pasted(String) -> String
 
@@ -26,6 +30,14 @@ pub fn tail(String, Int32) -> String
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Choice {
+  engine : Engine
+  model : String?
+}
+pub fn Choice::parse(String) -> Self?
+pub fn Choice::text(Self) -> String
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Dialog {
   name : String
@@ -42,6 +54,15 @@ pub fn Engine::account_kind(Self) -> String
 pub fn Engine::argv(Self, model~ : String?, prompt~ : String) -> Array[String]
 pub fn Engine::name(Self) -> String
 pub fn Engine::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Planned {
+  name : String
+  files : Array[String]
+  after : Array[String]
+  engines : Array[Choice]
+  task : String
+}
 
 // Type aliases
 

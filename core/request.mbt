@@ -6,7 +6,9 @@
 #derive(Eq, Debug)
 pub(all) enum Request {
   /// `start`, as `--help` says.
-  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : String?, model~ : String?, file~ : Array[String], dir~ : String?)
+  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, after~ : Array[String])
+  /// `plan`, as `--help` says.
+  Plan(crew~ : String, plan_file~ : String, dir~ : String?)
   /// `wait`, as `--help` says.
   Wait(worker~ : Array[String], all~ : Bool, timeout~ : Int32?)
   /// `tell`, as `--help` says.
@@ -17,10 +19,18 @@ pub(all) enum Request {
   Show(worker~ : String)
   /// `stop`, as `--help` says.
   Stop(worker~ : Array[String], all~ : Bool)
+  /// `retry`, as `--help` says.
+  Retry(worker~ : String, engine~ : Array[String])
+  /// `take`, as `--help` says.
+  Take(crew~ : String)
+  /// `log`, as `--help` says.
+  Log(crew~ : String?)
   /// `done`, as `--help` says.
   Done(worker~ : String, result~ : String?, result_file~ : String?)
   /// `ask`, as `--help` says.
   Ask(worker~ : String, question~ : String?, question_file~ : String?)
+  /// `engines`, as `--help` says.
+  Engines
   /// `doctor`, as `--help` says.
   Doctor
   /// `changes`, as `--help` says.
@@ -42,8 +52,10 @@ pub(all) enum DbVerb {
 /// its fields beside them, an optional field `null` when `None`.
 pub impl ToJson for Request with fn to_json(self) {
   match self {
-    Start(crew~, name~, task~, task_file~, engine~, model~, file~, dir~) =>
-      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", @help.nullable(engine)), ("model", @help.nullable(model)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir))])
+    Start(crew~, name~, task~, task_file~, engine~, file~, dir~, after~) =>
+      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", ToJson::to_json(engine)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir)), ("after", ToJson::to_json(after))])
+    Plan(crew~, plan_file~, dir~) =>
+      @help.tagged("plan", [("crew", ToJson::to_json(crew)), ("plan_file", ToJson::to_json(plan_file)), ("dir", @help.nullable(dir))])
     Wait(worker~, all~, timeout~) =>
       @help.tagged("wait", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all)), ("timeout", @help.nullable(timeout))])
     Tell(worker~, text~, text_file~) =>
@@ -52,10 +64,15 @@ pub impl ToJson for Request with fn to_json(self) {
     Show(worker~) => @help.tagged("show", [("worker", ToJson::to_json(worker))])
     Stop(worker~, all~) =>
       @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all))])
+    Retry(worker~, engine~) =>
+      @help.tagged("retry", [("worker", ToJson::to_json(worker)), ("engine", ToJson::to_json(engine))])
+    Take(crew~) => @help.tagged("take", [("crew", ToJson::to_json(crew))])
+    Log(crew~) => @help.tagged("log", [("crew", @help.nullable(crew))])
     Done(worker~, result~, result_file~) =>
       @help.tagged("done", [("worker", ToJson::to_json(worker)), ("result", @help.nullable(result)), ("result_file", @help.nullable(result_file))])
     Ask(worker~, question~, question_file~) =>
       @help.tagged("ask", [("worker", ToJson::to_json(worker)), ("question", @help.nullable(question)), ("question_file", @help.nullable(question_file))])
+    Engines => @help.tagged("engines", [])
     Doctor => @help.tagged("doctor", [])
     Changes(since~) =>
       @help.tagged("changes", [("since", @help.nullable(since))])
@@ -70,7 +87,9 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
   let fields = @help.Fields::new(json, path)
   let request : Request = match (fields.command(), fields.verb()) {
     ("start", None) =>
-      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.optional("engine"), model=fields.optional("model"), file=fields.need("file"), dir=fields.optional("dir"))
+      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.need("engine"), file=fields.need("file"), dir=fields.optional("dir"), after=fields.need("after"))
+    ("plan", None) =>
+      Plan(crew=fields.need("crew"), plan_file=fields.need("plan_file"), dir=fields.optional("dir"))
     ("wait", None) =>
       Wait(worker=fields.need("worker"), all=fields.or("all", false), timeout=fields.optional("timeout"))
     ("tell", None) =>
@@ -79,10 +98,15 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("show", None) => Show(worker=fields.need("worker"))
     ("stop", None) =>
       Stop(worker=fields.need("worker"), all=fields.or("all", false))
+    ("retry", None) =>
+      Retry(worker=fields.need("worker"), engine=fields.need("engine"))
+    ("take", None) => Take(crew=fields.need("crew"))
+    ("log", None) => Log(crew=fields.optional("crew"))
     ("done", None) =>
       Done(worker=fields.need("worker"), result=fields.optional("result"), result_file=fields.optional("result_file"))
     ("ask", None) =>
       Ask(worker=fields.need("worker"), question=fields.optional("question"), question_file=fields.optional("question_file"))
+    ("engines", None) => Engines
     ("doctor", None) => Doctor
     ("changes", None) => Changes(since=fields.optional("since"))
     ("db", Some("export")) => Db(Export)

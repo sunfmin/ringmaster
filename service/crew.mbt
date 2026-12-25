@@ -13,7 +13,7 @@ priv struct Worker {
   id : Int64
   crew : String
   name : String
-  engine : @crew.Engine
+  engine : @crew.Engine?
   model : String?
   account : String?
   dir : String
@@ -26,11 +26,12 @@ priv struct Worker {
   idle_since : Int64?
   started_at : Int64
   presses : Int32
+  wish : Array[@crew.Choice]
 }
 
 ///|
 /// The columns `worker_of` reads, in its order.
-let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses"
+let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish"
 
 ///|
 fn worker_of(row : @moondb.Row) -> Worker raise {
@@ -39,8 +40,13 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
     id: row.int64(0),
     crew: row.text(14),
     presses: row.int(15),
+    wish: row
+    .text(16)
+    .split(",")
+    .filter_map(choice => @crew.Choice::parse(choice.to_owned()))
+    .collect(),
     name: row.text(1),
-    engine: @crew.Engine::parse(row.text(2)).unwrap_or(Codex),
+    engine: @crew.Engine::parse(row.text(2)),
     model: maybe(3),
     account: maybe(4),
     dir: row.text(5),
@@ -72,7 +78,7 @@ fn Worker::fields(self : Worker) -> Map[String, Json] {
     "worker": Json::string(self.id.to_string()),
     "crew": Json::string(self.crew),
     "name": Json::string(self.name),
-    "engine": Json::string(self.engine.name()),
+    "engine": maybe(self.engine.map(engine => engine.name())),
     "model": maybe(self.model),
     "account": maybe(self.account),
     "dir": Json::string(self.dir),
@@ -80,12 +86,42 @@ fn Worker::fields(self : Worker) -> Map[String, Json] {
     "files": Json::array(self.files.map(file => Json::string(file))),
     "state": Json::string(self.state),
     "result": maybe(self.result),
+    "engines": Json::array(self.wish.map(choice => Json::string(choice.text()))),
   }
 }
 
 ///|
 fn Worker::json(self : Worker) -> Json {
   Json::object(self.fields())
+}
+
+///|
+/// The worker as every command answers it; of a queued one also what it
+/// waits for.
+fn Crew::json(self : Crew, worker : Worker) -> Json raise {
+  let json = worker.fields()
+  if worker.state == "queued" {
+    json["waits_for"] = Json::array(
+      self
+      .needs(worker.id)
+      .filter(need => need.state != "done")
+      .map(need => Json::string("\{need.name} (\{need.state})")),
+    )
+  }
+  Json::object(json)
+}
+
+///|
+/// The workers that must be done before `id` starts.
+fn Crew::needs(self : Crew, id : Int64) -> Array[Worker] raise {
+  self.store.read(tx => {
+    tx
+    .query(
+      "SELECT \{columns} FROM workers WHERE id IN (SELECT need FROM needs WHERE worker = ?) ORDER BY id",
+      [Int64(id)],
+    )
+    .map(worker_of)
+  })
 }
 
 ///|
@@ -277,7 +313,8 @@ fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
 ///|
 /// What a worker is told: its task, whose files are whose, and the rules
 /// that keep a crew in one directory fast.
-fn Crew::brief(self : Crew, worker : Worker, others : Array[Worker]) -> String {
+fn Crew::brief(self : Crew, worker : Worker) -> String raise {
+  let others = self.beside(worker.id, worker.dir)
   let files = if worker.files.is_empty() {
     "whatever the task needs"
   } else {
@@ -288,11 +325,24 @@ fn Crew::brief(self : Crew, worker : Worker, others : Array[Worker]) -> String {
     "\{w.name}\{files}"
   })
   let others = if others.is_empty() { "none now" } else { others.join("; ") }
+  let before = self
+    .needs(worker.id)
+    .map(need => {
+      "\n\nDONE BEFORE YOU, by \"\{need.name}\", its report:\n\{need.result.unwrap_or("")}"
+    })
+    .join("")
+  // It ran before: at a limit, or it is tried again.
+  let before = if worker.block == "" && worker.started_at == 0L {
+    before
+  } else {
+    before +
+    "\n\nAnother AI began this task and could not finish it. Its edits are in the directory: read `git diff` of your files first, and go on from there."
+  }
   (
     $|You are the worker "\{worker.name}" (\{worker.id}) of a crew. The director, another AI, gave you this task and waits for your report.
     $|
     $|TASK
-    $|\{worker.task}
+    $|\{worker.task}\{before}
     $|
     $|YOUR FILES: \{files}
     $|OTHER WORKERS, editing this same directory right now: \{others}
@@ -315,22 +365,42 @@ fn Crew::brief(self : Crew, worker : Worker, others : Array[Worker]) -> String {
 }
 
 ///|
-/// `start`: a worker in a pane of its own, at work before this answers.
-async fn Crew::start(
-  self : Crew,
-  crew~ : String,
-  name~ : String,
-  task~ : String,
-  engine~ : String?,
-  model~ : String?,
-  files~ : Array[String],
-  dir~ : String?,
-) -> @core.Answer {
-  let engine = match engine {
-    None => None
-    Some(name) => @crew.Engine::parse(name)
-  }
-  let dir = @fs.realpath(dir.unwrap_or(".")) catch {
+/// The workers that edit `dir` now, but for `id`.
+fn Crew::beside(self : Crew, id : Int64, dir : String) -> Array[Worker] raise {
+  self
+  .mine()
+  .filter(w => {
+    w.id != id &&
+    w.dir == dir &&
+    !(w.state is ("queued" | "done" | "stopped" | "exited"))
+  })
+}
+
+///|
+/// The choices `--engine` gave, in their order.
+fn choices(engines : Array[String]) -> Array[@crew.Choice] raise {
+  engines.map(text => {
+    guard @crew.Choice::parse(text) is Some(choice) else {
+      raise Refuse(
+        Usage,
+        message="no engine `\{text}`",
+        fix="give `codex`, `agy` or `claude`, with a model if you like: `claude/opus`",
+      )
+    }
+    choice
+  })
+}
+
+///|
+/// The choices as the store keeps them.
+fn kept(wish : Array[@crew.Choice]) -> @moondb.Value {
+  Text(wish.map(choice => choice.text()).join(","))
+}
+
+///|
+/// The directory `dir` names, this one when none, whole.
+async fn directory(dir : String?) -> String {
+  @fs.realpath(dir.unwrap_or(".")) catch {
     error =>
       raise Refuse(
         Usage,
@@ -338,13 +408,124 @@ async fn Crew::start(
         fix="give one that is there",
       )
   }
-  let picked = pick(engine, model)
-  let others = self
-    .mine()
-    .filter(w => w.dir == dir && !(w.state is ("done" | "stopped" | "exited")))
+}
+
+///|
+/// Queues `task` in `dir` after the workers `after`; answers its id.
+fn Crew::insert(
+  self : Crew,
+  tx : @db.Tx,
+  crew : String,
+  dir : String,
+  task : @crew.Planned,
+  after : Array[Int64],
+) -> Int64 raise {
+  tx.execute(
+    "INSERT INTO workers (director, crew, name, engine, wish, dir, block, files, task, state, started_at) " +
+    "VALUES (?, ?, ?, '', ?, ?, '', ?, ?, 'queued', 0)",
+    [
+      Text(self.director),
+      Text(crew),
+      Text(task.name),
+      kept(task.engines),
+      Text(dir),
+      Text(ToJson::to_json(task.files).stringify()),
+      Text(task.task),
+    ],
+  )
+  let worker = worker_of(
+    tx.query("SELECT \{columns} FROM workers WHERE id = last_insert_rowid()", [])[0],
+  )
+  tx.change(
+    kind="worker",
+    id=worker.id.to_string(),
+    from=None,
+    to=Some(worker.json()),
+  )
+  for need in after {
+    tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
+      Int64(worker.id),
+      Int64(need),
+    ])
+  }
+  worker.id
+}
+
+///|
+/// Holds of a queued worker all of whose needs are done.
+let ready : String = "state = 'queued' AND NOT EXISTS (SELECT 1 FROM needs JOIN workers AS n ON n.id = needs.need WHERE needs.worker = workers.id AND n.state != 'done')"
+
+///|
+/// This director's workers that can start now, oldest first.
+fn Crew::ready(self : Crew) -> Array[Worker] raise {
+  self.store.read(tx => {
+    tx
+    .query(
+      "SELECT \{columns} FROM workers WHERE director = ? AND \{ready} ORDER BY id",
+      [Text(self.director)],
+    )
+    .map(worker_of)
+  })
+}
+
+///|
+/// Starts the queued `worker`, unless another command did. Refused, it is
+/// queued still, when none of its engines has quota.
+async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
+  let picked = pick(worker.wish)
+  guard self.set(
+    worker.id,
+    "state = 'starting', started_at = ?",
+    [Int64(now())],
+    when=ready,
+  ) else {
+    return
+  }
+  errdefer self.news(worker.id, "exited", from="state = 'starting'")
+  self.launch(worker, picked, self.brief(worker)) |> ignore
+}
+
+///|
+/// Starts every worker that can start now. Answers why one of them could
+/// not, for want of quota.
+async fn Crew::advance(self : Crew) -> Error? {
+  let mut short : Error? = None
+  for worker in self.ready() {
+    self.begin(worker) catch {
+      Refuse(NoEngine, ..) as error => short = Some(error)
+      error => if @async.is_being_cancelled() { raise error }
+    }
+  }
+  short
+}
+
+///|
+/// Sees each of `ids` that started past its engine's dialogs.
+async fn Crew::settle_all(self : Crew, ids : Array[Int64]) -> Unit {
+  @async.with_task_group(group => {
+    for id in ids {
+      group.spawn_bg(() => self.settle(id))
+    }
+  })
+}
+
+///|
+/// `start`: a worker in a pane of its own, at work before this answers, or
+/// queued when one it comes after is not done.
+async fn Crew::start(
+  self : Crew,
+  crew : String,
+  task : @crew.Planned,
+  dir : String?,
+) -> @core.Answer {
+  let dir = directory(dir)
+  let after = task.after.map(name => self.find(name).id)
+  let (id, _) = self.store.write(dry_run=false, tx => {
+    self.insert(tx, crew, dir, task, after)
+  })
   let warnings = []
-  for other in others {
-    for file in @crew.overlap(files, other.files) {
+  for other in self.beside(id, dir) {
+    for file in @crew.overlap(task.files, other.files) {
       warnings.push(
         Json::string(
           "`\{file}` is also worker \{other.id}'s (\{other.name}): both may edit it",
@@ -352,46 +533,187 @@ async fn Crew::start(
       )
     }
   }
-  let (id, _) = self.store.write(dry_run=false, tx => {
-    tx.execute(
-      "INSERT INTO workers (director, crew, name, engine, model, account, dir, block, files, task, state, started_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, 'starting', ?)",
-      [
-        Text(self.director),
-        Text(crew),
-        Text(name),
-        Text(picked.engine.name()),
-        nullable(picked.model),
-        nullable(picked.account),
-        Text(dir),
-        Text(ToJson::to_json(files).stringify()),
-        Text(task),
-        Int64(now()),
-      ],
-    )
-    let row = tx.query(
-        "SELECT \{columns} FROM workers WHERE id = last_insert_rowid()",
-        [],
-      )[0]
-    let worker = worker_of(row)
-    tx.change(
-      kind="worker",
-      id=worker.id.to_string(),
-      from=None,
-      to=Some(worker.json()),
-    )
-    worker.id
-  })
-  let worker = self.get(id)
-  {
-    errdefer self.set(id, "state = 'stopped'", [], when="state = 'starting'")
-      |> ignore
-    self.launch(worker, picked, self.brief(worker, others)) |> ignore
+  if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
+    errdefer self.set(id, "state = 'stopped'", []) |> ignore
+    self.begin(worker)
+    self.settle(id)
   }
-  self.settle(id)
-  let json = self.get(id).fields()
-  json["warnings"] = Json::array(warnings)
-  said(Json::object(json))
+  let json = self.json(self.get(id))
+  if json is Object(fields) {
+    fields["warnings"] = Json::array(warnings)
+  }
+  said(json)
+}
+
+///|
+/// `plan`: queues the tasks `text` states, all or none, and starts those
+/// that wait for nothing.
+async fn Crew::plan(
+  self : Crew,
+  crew : String,
+  text : String,
+  dir : String?,
+) -> @core.Answer {
+  let dir = directory(dir)
+  let known = self.mine().filter(w => w.state != "stopped").map(w => w.name)
+  let plan = match @crew.parse_plan(text, known) {
+    Ok(plan) => plan
+    Err(faults) =>
+      return Refused(
+        error="the plan has \{faults.length()} faults: nothing is queued",
+        faults=FixedArray::from_array(
+          faults.map(fault => {
+            code: Usage,
+            message: fault,
+            fix: "mend the plan, and queue it whole again",
+          }),
+        ),
+      )
+  }
+  let names = plan.map(task => task.name)
+  // Those queued before, by the names the plan calls them.
+  let earlier : Map[String, Int64] = Map([])
+  for task in plan {
+    for name in task.after {
+      if !names.contains(name) {
+        earlier[name] = self.find(name).id
+      }
+    }
+  }
+  let (ids, _) = self.store.write(dry_run=false, tx => {
+    let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
+    for i, task in plan {
+      for name in task.after {
+        let need = match names.search(name) {
+          Some(j) => ids[j]
+          None => earlier[name]
+        }
+        tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
+          Int64(ids[i]),
+          Int64(need),
+        ])
+      }
+    }
+    ids
+  })
+  let warnings = @crew.clashes(plan)
+  if self.advance() is Some(Refuse(_, message~, ..)) {
+    warnings.push(message)
+  }
+  self.settle_all(ids)
+  said({
+    "workers": Json::array(ids.map(id => self.json(self.get(id)))),
+    "warnings": Json::array(warnings.map(warning => Json::string(warning))),
+  })
+}
+
+///|
+/// `retry`: the task of a worker that cannot go on, queued again for a new
+/// one, on `engines` when any is named.
+async fn Crew::retry(
+  self : Crew,
+  name : String,
+  engines : Array[String],
+) -> @core.Answer {
+  let worker = self.find(name)
+  let id = worker.id
+  let wish = if engines.is_empty() { worker.wish } else { choices(engines) }
+  let set = self.set(
+    id,
+    "state = 'queued', wish = ?, engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
+    [kept(wish)],
+    when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
+  )
+  guard set else {
+    raise Refuse(
+      Usage,
+      message="worker \{id} (\{worker.name}) is \{worker.state}: there is nothing to try again",
+      fix="`\{@core.binary} tell` it more, or `\{@core.binary} stop` it first",
+    )
+  }
+  close_pane(worker.block)
+  if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
+    self.begin(worker)
+    self.settle(id)
+  }
+  said(self.json(self.get(id)))
+}
+
+///|
+/// `take`: this pane directs the crew from now.
+fn Crew::take(self : Crew, crew : String) -> @core.Answer raise {
+  let ids = self.store.read(tx => {
+    tx
+    .query("SELECT id FROM workers WHERE crew = ? ORDER BY id", [Text(crew)])
+    .map(row => row.int64(0))
+  })
+  if ids.is_empty() {
+    raise no_crew(crew)
+  }
+  for id in ids {
+    self.set(id, "director = ?", [Text(self.director)]) |> ignore
+  }
+  self.list()
+}
+
+///|
+fn no_crew(crew : String) -> Error {
+  Refuse(
+    NoWorker,
+    message="no crew `\{crew}`",
+    fix="give the title its workers were started under: the name of their tab",
+  )
+}
+
+///|
+/// `list`: the tasks of each crew with one unfinished or a pane open.
+fn Crew::list(self : Crew) -> @core.Answer raise {
+  let workers = self.mine().filter(w => w.state != "stopped")
+  let live = workers
+    .filter(w => w.state != "done" || w.block != "")
+    .map(w => w.crew)
+  let workers = workers.filter(w => live.contains(w.crew))
+  said({ "workers": Json::array(workers.map(w => self.json(w))) })
+}
+
+///|
+/// `log`: all the crew did, and each question its director answered.
+fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
+  let crew = match (crew, self.mine().last()) {
+    (Some(crew), _) => crew
+    (None, Some(worker)) => worker.crew
+    (None, None) => raise no_worker("any")
+  }
+  let (workers, answers) = self.store.read(tx => {
+    let workers = tx
+      .query("SELECT \{columns} FROM workers WHERE crew = ? ORDER BY id", [
+        Text(crew),
+      ])
+      .map(worker_of)
+    let answers = tx
+      .query(
+        "SELECT worker, name, question, answer FROM answers JOIN workers ON workers.id = worker WHERE crew = ? ORDER BY answers.id",
+        [Text(crew)],
+      )
+      .map(row => {
+        let json : Json = {
+          "worker": Json::string(row.int64(0).to_string()),
+          "name": Json::string(row.text(1)),
+          "question": Json::string(row.text(2)),
+          "answer": Json::string(row.text(3)),
+        }
+        json
+      })
+    (workers, answers)
+  })
+  if workers.is_empty() {
+    raise no_crew(crew)
+  }
+  said({
+    "crew": Json::string(crew),
+    "workers": Json::array(workers.map(w => self.json(w))),
+    "answers": Json::array(answers),
+  })
 }
 
 ///|
@@ -465,15 +787,23 @@ async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
       |> ignore
       return
     }
-    _ if worker.state != "working" => return
+    _ if !(worker.state is ("working" | "blocked")) => return
     said => {
       let shown = screen(worker.block)
       if @crew.dialog(shown) is Some(dialog) {
         self.answer(worker, dialog)
         return
       }
+      if worker.state == "blocked" {
+        return
+      }
       if said is Some("blocked") {
-        self.news(id, "blocked")
+        // An engine may say so before it draws the dialog.
+        match worker.idle_since {
+          Some(since) if now() - since >= GRACE => self.news(id, "blocked")
+          Some(_) => ()
+          None => self.idle(id)
+        }
         return
       }
       if said is None {
@@ -489,13 +819,7 @@ async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
     }
   }
   guard worker.idle_since is Some(since) else {
-    self.set(
-      id,
-      "idle_since = ?",
-      [Int64(now())],
-      when="state = 'working' AND idle_since IS NULL",
-    )
-    |> ignore
+    self.idle(id)
     return
   }
   if now() - since < GRACE {
@@ -520,6 +844,18 @@ async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
       ),
     )
   }
+}
+
+///|
+/// Notes that the worker `id` stopped now, unless it is noted.
+fn Crew::idle(self : Crew, id : Int64) -> Unit raise {
+  self.set(
+    id,
+    "idle_since = ?",
+    [Int64(now())],
+    when="state = 'working' AND idle_since IS NULL",
+  )
+  |> ignore
 }
 
 ///|
@@ -581,17 +917,12 @@ async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
     return
   }
   book_limit(account)
-  let picked = Some(pick(None, None)) catch { _ => None }
+  let picked = Some(pick(worker.wish)) catch { _ => None }
   guard picked is Some(picked) && picked.account != Some(account) else {
     self.news(id, "limited", from="state = 'starting'")
     return
   }
-  let others = self
-    .mine()
-    .filter(w => w.id != id && w.dir == worker.dir && w.state == "working")
-  let brief = self.brief(worker, others) +
-    "\n\nAnother AI began this task and ran out of quota. Its edits are in the directory: read `git diff` of your files first, and go on from there."
-  let working = self.launch(worker, picked, brief) catch {
+  let working = self.launch(worker, picked, self.brief(worker)) catch {
     _ => {
       self.news(id, "limited", from="state = 'starting'")
       return
@@ -614,22 +945,40 @@ async fn Crew::wait(
 ) -> @core.Answer {
   let ids = names.map(name => self.find(name).id)
   let started = now()
+  // Why a worker that can start did not, and when it is tried again.
+  let mut short = None
+  let mut again = 0L
   for ;; {
-    let watched = self.mine().filter(w => ids.is_empty() || ids.contains(w.id))
-    self.tend_all(watched)
+    self.tend_all(self.mine())
+    if now() >= again {
+      short = self.advance()
+      again = if short is None { 0L } else { now() + 60000L }
+    }
     let timed_out = timeout is Some(seconds) &&
       now() - started >= seconds.to_int64() * 1000L
-    if self.news_of(ids, all~, timed_out~) is Some((events, working)) {
-      let timed_out = events.is_empty() && !working.is_empty()
-      let json : Json = {
-        "events": Json::array(events.map(w => w.json())),
-        "working": Json::array(working.map(w => w.json())),
+    if self.news_of(ids, all~, timed_out~, short=short is Some(_)) is Some(news) {
+      if news.events.is_empty() &&
+        news.working.is_empty() &&
+        short is Some(error) {
+        raise error
+      }
+      let timed_out = timed_out && news.events.is_empty() && news.live
+      let told = (workers : Array[Worker]) => {
+        Json::array(workers.map(w => self.json(w)))
+      }
+      let json : Map[String, Json] = {
+        "events": told(news.events),
+        "working": told(news.working),
+        "queued": told(news.queued),
         "timed_out": Json::boolean(timed_out),
       }
+      if news.events.any(w => w.state == "limited") {
+        json["engines"] = Json::array(self.engines())
+      }
       return if timed_out {
-        TimedOut(json=json.stringify())
+        TimedOut(json=Json::object(json).stringify())
       } else {
-        said(json)
+        said(Json::object(json))
       }
     }
     @async.sleep(700)
@@ -637,15 +986,26 @@ async fn Crew::wait(
 }
 
 ///|
+/// What a `wait` tells: those with news, those at work, those queued, and
+/// whether anything goes on.
+priv struct News {
+  events : Array[Worker]
+  working : Array[Worker]
+  queued : Array[Worker]
+  live : Bool
+}
+
+///|
 /// The workers `ids` (none: all of this director's) with news not told yet,
-/// told now, and those at work, as one moment of the store; `None` when a
+/// told now, those at work and those queued, as one moment of the store; `None` when a
 /// `wait` has nothing to answer yet, and nothing is told.
 fn Crew::news_of(
   self : Crew,
   ids : Array[Int64],
   all~ : Bool,
   timed_out~ : Bool,
-) -> (Array[Worker], Array[Worker])? raise {
+  short~ : Bool,
+) -> News? raise {
   let (news, _) = self.store.write(dry_run=false, tx => {
     let read = more => {
       tx
@@ -654,14 +1014,18 @@ fn Crew::news_of(
         [Text(self.director)],
       )
       .map(worker_of)
-      .filter(w => ids.is_empty() || ids.contains(w.id))
     }
-    let working = read("state IN ('working', 'starting')")
+    let named = (w : Worker) => ids.is_empty() || ids.contains(w.id)
+    let all_working = read("state IN ('working', 'starting')")
+    // With no quota (`short`), one that is ready goes nowhere.
+    let live = !all_working.is_empty() || (!short && !read(ready).is_empty())
+    let working = all_working.filter(named)
+    let queued = read("state = 'queued'").filter(named)
     let events = read(
-      "told = 0 AND state NOT IN ('working', 'starting', 'stopped')",
-    )
-    let needs = events.any(w => !(w.state is ("done" | "exited")))
-    let due = working.is_empty() ||
+      "told = 0 AND state NOT IN ('queued', 'working', 'starting', 'stopped')",
+    ).filter(named)
+    let needs = events.any(w => w.state != "done")
+    let due = (working.is_empty() && (queued.is_empty() || !live)) ||
       timed_out ||
       needs ||
       (!all && !events.is_empty())
@@ -669,7 +1033,7 @@ fn Crew::news_of(
     for worker in events {
       tx.execute("UPDATE workers SET told = 1 WHERE id = ?", [Int64(worker.id)])
     }
-    Some((events, working))
+    Some({ events, working, queued, live, })
   })
   news
 }
@@ -678,20 +1042,29 @@ fn Crew::news_of(
 /// `tell`: types `text` in the worker's pane; it is at work again.
 async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
   let id = self.find(name).id
-  let worker = self.ready(id)
+  let worker = self.listening(id)
   // Before the text is typed, so a quick report is not overwritten.
   let set = self.set(
     id,
     "state = 'working', result = NULL, told = 0, nudged = 0, idle_since = NULL",
     [],
-    when="state NOT IN ('starting', 'stopped', 'exited')",
+    when="state NOT IN ('queued', 'starting', 'stopped', 'exited') AND block != ''",
   )
   guard set else { raise gone(self.get(id)) }
+  if worker.state == "asking" {
+    self.store.write(dry_run=false, tx => {
+      tx.execute(
+        "INSERT INTO answers (worker, question, answer, at) VALUES (?, ?, ?, ?)",
+        [Int64(id), Text(worker.result.unwrap_or("")), Text(text), Int64(now())],
+      )
+    })
+    |> ignore
+  }
   paste(
     worker.block,
     "\{text}\n\n(From the director. The same rules hold; when finished, report again with `\{self.line("done", id)} --result-file -`.)",
   )
-  said(self.get(id).json())
+  said(self.json(self.get(id)))
 }
 
 ///|
@@ -699,8 +1072,8 @@ async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
 fn gone(worker : Worker) -> Error {
   Refuse(
     NoWorker,
-    message="worker \{worker.id} (\{worker.name}) is \{worker.state}: its pane is gone",
-    fix="`\{@core.binary} start` a new one with the task",
+    message="worker \{worker.id} (\{worker.name}) is \{worker.state}: it has no pane",
+    fix="`\{@core.binary} retry` one that ended, or `\{@core.binary} start` a new one with the task",
   )
 }
 
@@ -708,11 +1081,12 @@ fn gone(worker : Worker) -> Error {
 /// The worker `id` once its pane takes text: it has one, and it shows no
 /// dialog, which would take the text for its answer. Those known are
 /// answered; 30 s at most.
-async fn Crew::ready(self : Crew, id : Int64) -> Worker {
+async fn Crew::listening(self : Crew, id : Int64) -> Worker {
   let until = now() + 30000L
   for ;; {
     let worker = self.get(id)
-    if worker.state is ("stopped" | "exited") {
+    if worker.state is ("queued" | "stopped" | "exited") ||
+      (worker.state == "done" && worker.block == "") {
       raise gone(worker)
     }
     if worker.state != "starting" {
@@ -745,7 +1119,7 @@ fn Crew::report(
     worker.id,
     "state = ?, result = ?, told = 0",
     [Text(state), Text(text)],
-    when="state != 'stopped'",
+    when="state NOT IN ('queued', 'stopped')",
   )
   guard set else { raise gone(worker) }
   said(self.get(worker.id).json())
@@ -772,9 +1146,16 @@ async fn Crew::stop(
   }
   let stopped = []
   for worker in workers {
-    if worker.state != "stopped" {
+    // One that is done stays so, for those that come after it.
+    let set = if worker.state == "done" {
+      "block = ''"
+    } else {
+      "state = 'stopped'"
+    }
+    if worker.state != "stopped" &&
+      !(worker.state == "done" && worker.block == "") {
       close_pane(worker.block)
-      self.set(worker.id, "state = 'stopped'", []) |> ignore
+      self.set(worker.id, set, []) |> ignore
       stopped.push(Json::string(worker.id.to_string()))
     }
   }

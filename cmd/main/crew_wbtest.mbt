@@ -49,10 +49,11 @@ async fn with_crew(body : async (CrewEnv) -> Unit) -> Unit {
 async fn CrewEnv::run(
   self : CrewEnv,
   args : Array[String],
+  rex_block~ : String = "block:0",
 ) -> (Int32, String, String) {
   let extra_env : Map[String, String] = {
     "RINGMASTER_DB": self.db,
-    "REX_BLOCK": "block:0",
+    "REX_BLOCK": rex_block,
     "STANDIN_DIR": self.standin,
     "PATH": self.path,
   }
@@ -528,5 +529,35 @@ async test "no_worker refusal" {
       fail("not one fault: \{out}")
     }
     assert_eq(faults[0].code, NoWorker)
+  })
+}
+
+///|
+async test "engines answers what has quota, by the groups an engine keeps it in" {
+  with_crew(env => {
+    @fs.write_text(
+      "\{env.standin}/status",
+      (
+        #|{"accounts":[{"engine":"agy","name":"agy-1","off":false,"windows":[{"name":"g","group":"Gemini","models":["g-high"],"used_percent":2.5,"resets_in":"3h"},{"name":"c","group":"Claude","models":["o-high"],"used_percent":100,"resets_in":"4h"}]},{"engine":"codex","name":"off-1","off":true,"windows":[{"name":"p","group":null,"models":[],"used_percent":1,"resets_in":"1h"}]}]}
+      ),
+    )
+    env.set_picks("agy agy-1")
+    let (code, out, err) = env.run(["engines"])
+    assert_eq((code, err), (0, ""), msg=out)
+    let rows = obj_arr(parse_obj(out), "engines").map(row => as_obj(row))
+    assert_eq(
+      rows.map(row => {
+        "\{obj_str(row, "engine")} \{obj_str(row, "group")} \{obj_bool(row, "can_start")} \{obj_arr(row, "windows").length()}"
+      }),
+      [
+        "codex  false 0", "agy Gemini true 1", "agy Claude true 1", "claude  false 0",
+      ],
+    )
+    // Each group is asked for by a model of its own.
+    assert_true(
+      env.calls().contains("pick --engine agy --model g-high") &&
+      env.calls().contains("pick --engine agy --model o-high"),
+      msg=env.calls(),
+    )
   })
 }

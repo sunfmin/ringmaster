@@ -19,24 +19,27 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
         )
       }
       Db(Export) => Exported(store=store.dump().stringify())
-      Start(crew=title, name~, task~, task_file~, engine~, model~, file~, dir~) =>
-        crew.start(
-          crew=title,
-          name~,
-          task=text(task, task_file, "--task", "--task-file"),
-          engine~,
-          model~,
-          files=file,
-          dir~,
+      Start(crew=title, name~, task~, task_file~, engine~, file~, dir~, after~) => {
+        let engines = choices(engine)
+        let task = text(task, task_file, "--task", "--task-file")
+        crew.start(title, { name, files: file, after, engines, task, }, dir)
+      }
+      Plan(crew=title, plan_file~, dir~) =>
+        crew.plan(
+          title,
+          text(None, Some(plan_file), "--plan-file", "--plan-file"),
+          dir,
         )
+      Retry(worker~, engine~) => crew.retry(worker, engine)
+      Take(crew=title) => crew.take(title)
+      Log(crew=title) => crew.log(title)
+      Engines => said({ "engines": Json::array(crew.engines()) })
       Wait(worker~, all~, timeout~) => crew.wait(worker, all~, timeout~)
       Tell(worker~, text=words, text_file~) =>
         crew.tell(worker, text(words, text_file, "--text", "--text-file"))
       List => {
-        let workers = crew.mine().filter(w => w.state != "stopped")
-        crew.tend_all(workers)
-        let workers = workers.map(w => crew.get(w.id).json())
-        said({ "workers": Json::array(workers) })
+        crew.tend_all(crew.mine())
+        crew.list()
       }
       Show(worker~) => {
         let worker = crew.find(worker)

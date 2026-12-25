@@ -10,13 +10,18 @@ let by_a_worker : String = "Run by a worker"
 /// The binary's commands, each answering its help.
 enum Command {
   Start
+  Plan
   Wait
   Tell
   List
   Show
   Stop
+  Retry
+  Take
+  Log
   Done
   Ask
+  Engines
   Doctor
   Changes
   Db
@@ -37,7 +42,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|Start independent tasks at once, in parallel calls: there is no limit on how many. All workers edit the one directory. Name each one's files with `--file`: the others are told them, and `warnings` names those another live worker has too. The worker is also told to run only the tests of what it changed, to leave errors in others' files alone, to write nothing with git, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
           #|
-          #|With no `--engine`, stablehand picks one with quota left, in its order. When a worker runs out of quota, `wait` hands its task to the next.
+          #|You know the task, so choose what runs it: read `ringmaster engines` for what has quota, then give `--engine`, the best for the task first, then what will do. When a worker runs out of quota, `wait` hands its task to the next of these; with none left you are told, `limited`, and choose again.
           #|
           #|Give a long task on stdin, its heredoc quoted so the shell leaves it alone:
           #|
@@ -47,7 +52,7 @@ impl @help.Command for Command with fn help(self) {
           #|TASK
           #|```
           #|
-          #|Answers a line: the worker's id, its state, its engine and its tab, and a `warning:` for each file another has too. A worker's state is `working`, `done` (it reported), `asking` (it has a question), `blocked` (its engine shows a dialog `ringmaster` does not know), `silent` (it stopped with no report, though nudged), `limited` (out of quota, and no other engine has any), `exited` (its pane or engine is gone) or `stopped`.
+          #|Answers a line: the worker's id, its state, its engine and its tab, and a `warning:` for each file another has too. A worker's state is `working`, `done` (it reported), `asking` (it has a question), `blocked` (its engine shows a dialog `ringmaster` does not know), `silent` (it stopped with no report, though nudged), `limited` (out of quota, and no other engine has any), `exited` (its pane or engine is gone), `stopped`, or `queued` (it waits for others: `--after`, or `ringmaster plan` for many at once).
         ),
         args=[
           @help.Arg::option(
@@ -76,20 +81,10 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "engine",
-            help="The engine: `codex`, `agy` or `claude`. stablehand picks when not given.",
-            value_name="ENGINE",
-            field=Optional(Text),
-            values=[
-              ("codex", "OpenAI Codex CLI."),
-              ("agy", "Antigravity CLI."),
-              ("claude", "Claude Code."),
-            ],
-          ),
-          @help.Arg::option(
-            "model",
-            help="The model, by the engine's own name for it.",
-            value_name="MODEL",
-            field=Optional(Text),
+            help="What to run it on: `codex`, `agy` or `claude`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. stablehand picks when not given.",
+            value_name="ENGINE[/MODEL]",
+            field=List(Text),
+            repeatable=true,
           ),
           @help.Arg::option(
             "file",
@@ -104,6 +99,63 @@ impl @help.Command for Command with fn help(self) {
             value_name="DIR",
             field=Optional(Text),
           ),
+          @help.Arg::option(
+            "after",
+            help="A worker, by id or name, that must be done first; repeatable. Until each is, this one is `queued`; then a running `wait` starts it, their reports in its prompt.",
+            value_name="WORKER",
+            field=List(Text),
+            repeatable=true,
+          ),
+        ],
+      )
+    Plan =>
+      @help.CommandHelp::new(
+        "plan",
+        group=by_the_agent,
+        text=(
+          #|Queues many tasks at once, each with those it comes after, and starts the ones that wait for nothing. The rest start by themselves, each as soon as all it comes after are done, while a `ringmaster wait` runs; the reports of those are in its prompt.
+          #|
+          #|```sh
+          #|ringmaster plan --crew 'login redesign' --plan-file - <<'PLAN'
+          #|=== db
+          #|files: src/db, schema.sql
+          #|
+          #|Add the sessions table …
+          #|
+          #|=== api
+          #|files: src/api
+          #|after: db
+          #|engine: agy/gemini-4-neon-high, claude/opus
+          #|
+          #|Add POST /login …
+          #|PLAN
+          #|```
+          #|
+          #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:` and `engine:`, comma lists; `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
+          #|
+          #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` only where a task needs the other's result, or edits the same files.
+          #|
+          #|Answers each task on a line, and a `warning:` for each file two of them claim that may run at once.
+        ),
+        args=[
+          @help.Arg::option(
+            "crew",
+            help="What this crew is making: the name of its tab, as for `start`.",
+            value_name="TITLE",
+            field=Text,
+          ),
+          @help.Arg::option(
+            "plan-file",
+            help="The file that holds the plan; `-` for stdin.",
+            value_name="PATH",
+            field=Text,
+          ),
+          @help.Arg::option(
+            "dir",
+            help="The directory they work in; this one when not given.",
+            value_name="DIR",
+            field=Optional(Text),
+          ),
         ],
       )
     Wait =>
@@ -113,13 +165,13 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Waits until a worker has news, and answers it: run it after `start`, and again after each answer.
           #|
-          #|It returns at the first news, so you can act on it while the others go on. Each piece of news is told once. While it waits it tends the panes: it answers known dialogs, nudges a worker that stopped with no report, and hands the task of one out of quota to the next engine. Nothing tends them while no `wait` runs, so keep one running.
+          #|It returns at the first news, so you can act on it while the others go on. Each piece of news is told once. While it waits it tends the panes: it answers known dialogs, nudges a worker that stopped with no report, and hands the task of one out of quota to the next engine. It also starts each queued task once those it comes after are done. Nothing does any of this while no `wait` runs, so keep one running.
           #|
           #|It has no time limit of its own. Where your shell tool has one, run it in the background, or give a `--timeout` under it and run it again.
           #|
-          #|Answers each worker with news and its report whole, then who still works. With none at work it answers at once. A wait that times out answers `no news`, exit 19.
+          #|Answers each worker with news and its report whole, then who still works. With none at work and none that can start, it answers at once, naming the queued ones and what each waits for. With no quota left on any engine and none at work, it is refused `no_engine`; the tasks stay queued. A wait that times out answers `no news`, exit 19.
           #|
-          #|On `done`, read its report; give the worker more with `tell`, or leave it. On `asking`, answer with `tell`. On `blocked` or `silent`, read `ringmaster show`, then `tell`, or press keys in its pane with `rex send-key`. On `limited` or `exited`, start another.
+          #|On `done`, read its report; give the worker more with `tell`, or leave it. On `asking`, answer with `tell`. On `blocked` or `silent`, read `ringmaster show`, then `tell`, or press keys in its pane with `rex send-key`. On `limited` (what has quota is in the answer) or `exited`, `ringmaster retry` it: those queued after it wait for it.
         ),
         args=[
           @help.Arg::option(
@@ -131,7 +183,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::flag(
             "all",
-            help="Return only when none works any more, or one needs you (`asking`, `blocked`, `silent`, `limited`).",
+            help="Return only when none works any more, or one needs you (`asking`, `blocked`, `silent`, `limited`, `exited`).",
             field=Switch,
           ),
           @help.Arg::option(
@@ -149,7 +201,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Types a message at a worker, in its own conversation: an answer, a correction, or its next task.
           #|
-          #|It keeps its context, so a follow-up here is faster than a new `start`. The worker is `working` again, and its next report is news. One at work gets it as its engine queues a message typed meanwhile. It cannot be taken back. Answers the worker.
+          #|It keeps its context, so a follow-up here is faster than a new `start`. The worker is `working` again, and its next report is news. One at work gets it as its engine queues a message typed meanwhile. It cannot be taken back. An answer to one that was `asking` is kept with its question, for `ringmaster log`. Answers the worker.
         ),
         args=[
           @help.Arg::positional(
@@ -176,7 +228,7 @@ impl @help.Command for Command with fn help(self) {
         "list",
         group=by_the_agent,
         text=(
-          #|Answers your workers, a line each, as they are now: those started from this Rex pane and not stopped.
+          #|Answers your tasks, a line each, as they are now, with what each queued one waits for: those of this Rex pane's crews that have a task unfinished or a pane open. Another pane's: `ringmaster take`.
         ),
       )
     Show =>
@@ -199,7 +251,7 @@ impl @help.Command for Command with fn help(self) {
         "stop",
         group=by_the_agent,
         text=(
-          #|Closes the panes of workers, ending their engines. What they edited stays.
+          #|Closes the panes of workers, ending their engines. What they edited stays. One that was `done` stays done, so what comes after it still starts; a queued one never starts.
           #|
           #|When all have reported: run the tests of the whole once, commit, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
         ),
@@ -212,6 +264,60 @@ impl @help.Command for Command with fn help(self) {
             repeatable=true,
           ),
           @help.Arg::flag("all", help="Stop all of yours.", field=Switch),
+        ],
+      )
+    Retry =>
+      @help.CommandHelp::new(
+        "retry",
+        group=by_the_agent,
+        text=(
+          #|Gives the task of a worker that is `exited`, `stopped`, `limited`, `silent` or `blocked` to a new one: closes its pane, and starts it again under the same id, so what comes after it still waits for it. The new one is told to go on from the edits there. Answers the worker.
+        ),
+        args=[
+          @help.Arg::positional(
+            "worker",
+            help="The worker: its id, or its name.",
+            field=Text,
+          ),
+          @help.Arg::option(
+            "engine",
+            help="What to run it on from now, as for `start`. What it was given before when not given.",
+            value_name="ENGINE[/MODEL]",
+            field=List(Text),
+            repeatable=true,
+          ),
+        ],
+      )
+    Take =>
+      @help.CommandHelp::new(
+        "take",
+        group=by_the_agent,
+        text=(
+          #|Makes this Rex pane the director of a crew another pane directed: for a new session that goes on with the work of one that ended. Then keep a `ringmaster wait` running. The other pane sees the crew no more. Answers its tasks, as `list` does.
+        ),
+        args=[
+          @help.Arg::option(
+            "crew",
+            help="The crew's title.",
+            value_name="TITLE",
+            field=Text,
+          ),
+        ],
+      )
+    Log =>
+      @help.CommandHelp::new(
+        "log",
+        group=by_the_agent,
+        text=(
+          #|Answers all a crew did: each task with its report whole, closed ones too, and each question a worker asked with the answer it was given. For the summary to the person who was away.
+        ),
+        args=[
+          @help.Arg::option(
+            "crew",
+            help="The crew's title. Your latest when not given.",
+            value_name="TITLE",
+            field=Optional(Text),
+          ),
         ],
       )
     Done =>
@@ -269,6 +375,14 @@ impl @help.Command for Command with fn help(self) {
             field=Optional(Text),
           ),
         ],
+      )
+    Engines =>
+      @help.CommandHelp::new(
+        "engines",
+        group=by_the_agent,
+        text=(
+          #|Answers what a worker can run on now, for you to choose: each engine, by group of models where its quota is kept by group, whether one more can start, how much of each quota window is used and when it resets, the models it names, and how many workers are on it. Read from stablehand; changes nothing.
+        ),
       )
     Doctor =>
       @help.CommandHelp::new(
@@ -340,10 +454,16 @@ fn manual() -> @help.Help[Command] {
     text=(
       #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice.
       #|
-      #|1. Split the work into tasks that touch different files, and `ringmaster start` one worker each, all at once.
+      #|1. Split the work into tasks that touch different files, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
       #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
       #|4. When all are done, run the whole test suite once, commit, and `ringmaster stop --all`.
+      #|
+      #|For more tasks than run at once, or some that need others first, `ringmaster plan` queues them all, and `wait` starts each in its turn. When the person has left you to it, do not stop for them:
+      #|
+      #|- Decide what a worker asks yourself, and `tell` it. Leave for the person only what spends money, deletes what cannot be made again, or is seen outside this machine; the tasks that do not need it go on.
+      #|- As each part that builds and passes its own tests is done, commit its files alone (`git commit -- <files>`), and push nothing. Then `ringmaster stop --worker` it, to free its pane.
+      #|- At the end, tell the person what `ringmaster log` answers: what was done, and what you decided.
       #|
       #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/ringmaster/ringmaster.db` (`~/.local/share` when unset), or `--db`, or `RINGMASTER_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction, and its `--dry-run` runs it and rolls it back. A read answers the store's cursor, which `ringmaster changes --since` follows on from.
       #|
@@ -367,13 +487,18 @@ fn manual() -> @help.Help[Command] {
     ],
     commands=[
       Start,
+      Plan,
       Wait,
       Tell,
       List,
       Show,
       Stop,
+      Retry,
+      Take,
+      Log,
       Done,
       Ask,
+      Engines,
       Doctor,
       Changes,
       Db,

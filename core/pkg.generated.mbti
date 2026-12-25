@@ -79,14 +79,19 @@ pub impl @help.Table for Refusal
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Request {
-  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : String?, model~ : String?, file~ : Array[String], dir~ : String?)
+  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, after~ : Array[String])
+  Plan(crew~ : String, plan_file~ : String, dir~ : String?)
   Wait(worker~ : Array[String], all~ : Bool, timeout~ : Int32?)
   Tell(worker~ : String, text~ : String?, text_file~ : String?)
   List
   Show(worker~ : String)
   Stop(worker~ : Array[String], all~ : Bool)
+  Retry(worker~ : String, engine~ : Array[String])
+  Take(crew~ : String)
+  Log(crew~ : String?)
   Done(worker~ : String, result~ : String?, result_file~ : String?)
   Ask(worker~ : String, question~ : String?, question_file~ : String?)
+  Engines
   Doctor
   Changes(since~ : String?)
   Db(DbVerb)

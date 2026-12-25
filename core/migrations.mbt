@@ -29,4 +29,19 @@ pub let migrations : Array[String] = [
   ),
   "ALTER TABLE workers ADD COLUMN crew TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE workers ADD COLUMN pressed_at INTEGER NOT NULL DEFAULT 0; ALTER TABLE workers ADD COLUMN presses INTEGER NOT NULL DEFAULT 0;",
+  (
+    #|ALTER TABLE workers ADD COLUMN wish TEXT NOT NULL DEFAULT '';
+    #|CREATE TABLE needs (
+    #|  worker INTEGER NOT NULL,
+    #|  need INTEGER NOT NULL,
+    #|  PRIMARY KEY (worker, need)
+    #|);
+    #|CREATE TABLE answers (
+    #|  id INTEGER PRIMARY KEY AUTOINCREMENT,
+    #|  worker INTEGER NOT NULL,
+    #|  question TEXT NOT NULL,
+    #|  answer TEXT NOT NULL,
+    #|  at INTEGER NOT NULL
+    #|);
+  ),
 ]

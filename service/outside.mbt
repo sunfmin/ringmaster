@@ -233,48 +233,141 @@ priv struct Pick {
 }
 
 ///|
-/// The engine, model and account with quota left that stablehand picks, of
-/// `engine` alone when one is named. Without stablehand, the engine named,
-/// on its own login.
-async fn pick(engine : @crew.Engine?, model : String?) -> Pick {
-  let narrow = match engine {
-    Some(engine) => ["--engine", engine.account_kind()]
-    None => []
-  }
-  let said = run("stablehand", ["pick", ..narrow])
-  if said is Some({ code: 0, out, .. }) {
-    let json = @json.parse(out) catch { _ => Json::null() }
-    if field(json, "engine") is Some(String(name)) &&
-      @crew.Engine::parse(name) is Some(engine) {
-      let string = key => {
-        match field(json, key) {
-          Some(String(text)) => Some(text)
-          _ => None
-        }
+/// The first of the choices with quota left, on the account stablehand
+/// picks; with no choice, what comes first in stablehand's order. Without
+/// stablehand, the first choice, on its engine's own login.
+async fn pick(wish : Array[@crew.Choice]) -> Pick {
+  let walks = if wish.is_empty() {
+    [[]]
+  } else {
+    wish.map(choice => {
+      let engine = ["--engine", choice.engine.account_kind()]
+      match choice.model {
+        Some(model) => [..engine, "--model", model]
+        None => engine
       }
-      return {
-        engine,
-        model: match model {
-          Some(_) => model
-          None => string("model")
-        },
-        account: string("account"),
+    })
+  }
+  let passed = []
+  for i, walk in walks {
+    guard run("stablehand", ["pick", ..walk]) is Some({ code: 0, out, .. }) else {
+      if wish is [{ engine, model, }, ..] {
+        return { engine, model, account: None, }
+      }
+      raise Refuse(
+        NoEngine,
+        message="stablehand, which picks the engine, is missing or refused",
+        fix="name one with `--engine`, or see `stablehand pick`",
+      )
+    }
+    let json = @json.parse(out) catch { _ => Json::null() }
+    let string = key => {
+      match field(json, key) {
+        Some(String(text)) => Some(text)
+        _ => None
       }
     }
+    if string("engine") is Some(name) &&
+      @crew.Engine::parse(name) is Some(engine) {
+      let model = match wish.get(i) {
+        Some({ model: Some(model), .. }) => Some(model)
+        _ => string("model")
+      }
+      return { engine, model, account: string("account"), }
+    }
+    passed.push(passed_over(json))
+  }
+  raise Refuse(
+    NoEngine,
+    message="no engine it may run on has quota: \{passed.join("; ")}",
+    fix="`\{@core.binary} engines` says what has; name that with `--engine`",
+  )
+}
+
+///|
+/// What a worker can run on now: a row for each engine, or for each group
+/// of its models that has a quota of its own.
+async fn Crew::engines(self : Crew) -> Array[Json] {
+  let accounts = if run("stablehand", ["status"]) is Some({ code: 0, out, .. }) &&
+    field(@json.parse(out), "accounts") is Some(Array(accounts)) {
+    accounts.filter(account => {
+      field(account, "off") != Some(Json::boolean(true))
+    })
+  } else {
     raise Refuse(
       NoEngine,
-      message="no engine can take one more session now: \{passed_over(json)}",
-      fix="start with no `--engine`, for any with quota; `stablehand status` says when a window resets",
+      message="`stablehand status` does not answer",
+      fix="brew install sunfmin/tap/stablehand, or name an engine with `--engine`",
     )
   }
-  guard engine is Some(engine) else {
-    raise Refuse(
-      NoEngine,
-      message="stablehand, which picks the engine, is missing or refused",
-      fix="name one with `--engine`, or see `stablehand pick`",
-    )
+  let rows : Array[Json] = []
+  for engine in ([Codex, Agy, Claude] : Array[@crew.Engine]) {
+    let working = self.on(engine)
+    // Each group's windows, and the models it is for.
+    let groups : Map[String, (Array[Json], Array[Json])] = Map([])
+    for account in accounts {
+      guard field(account, "engine") ==
+        Some(Json::string(engine.account_kind())) else {
+        continue
+      }
+      let name = field(account, "name").unwrap_or(Json::null())
+      guard field(account, "windows") is Some(Array(windows)) else { continue }
+      for window in windows {
+        let part = key => field(window, key).unwrap_or(Json::null())
+        let group = if part("group") is String(group) { group } else { "" }
+        let models = if part("models") is Array(models) { models } else { [] }
+        let (shown, _) = groups.get_or_init(group, () => ([], models))
+        shown.push({
+          "account": name,
+          "window": part("name"),
+          "used_percent": part("used_percent"),
+          "resets_in": part("resets_in"),
+        })
+      }
+    }
+    if groups.is_empty() {
+      groups[""] = ([], [])
+    }
+    for group, row in groups {
+      let (windows, models) = row
+      let model = if models is [String(model), ..] { Some(model) } else { None }
+      let (account, why) = try {
+        let picked = pick([{ engine, model, }])
+        (picked.account, None)
+      } catch {
+        Refuse(_, message~, ..) => (None, Some(message))
+        error => raise error
+      }
+      rows.push({
+        "engine": Json::string(engine.name()),
+        "group": Json::string(group),
+        "models": Json::array(models),
+        "can_start": Json::boolean(why is None),
+        "account": match account {
+          Some(account) => Json::string(account)
+          None => Json::null()
+        },
+        "why": match why {
+          Some(why) => Json::string(why)
+          None => Json::null()
+        },
+        "windows": Json::array(windows),
+        "working": Json::number(working.to_double()),
+      })
+    }
   }
-  { engine, model, account: None, }
+  rows
+}
+
+///|
+/// How many workers, whoever directs them, are at work on `engine`.
+fn Crew::on(self : Crew, engine : @crew.Engine) -> Int64 raise {
+  self.store.read(tx => {
+    tx.query(
+      "SELECT COUNT(*) FROM workers WHERE engine = ? AND state IN ('starting', 'working')",
+      [Text(engine.name())],
+    )[0].int64(0)
+  })
 }
 
 ///|

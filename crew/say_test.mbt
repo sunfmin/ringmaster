@@ -52,6 +52,48 @@ test "a start names its engine, its tab and each warning" {
       "files": [],
       "warnings": ["`a` is also worker 1's"],
     }),
-    "worker 4 \"form\": working, claude opus (account felix), in the tab \"login page\"\nwarning: `a` is also worker 1's",
+    "worker 4 \"form\": working, on claude opus (account felix), in the tab \"login page\"\nwarning: `a` is also worker 1's",
+  )
+}
+
+///|
+test "an engine is told by its quota, a queued task by what it waits for" {
+  assert_eq(
+    @crew.say({
+      "engines": [
+        {
+          "engine": "agy",
+          "group": "Gemini",
+          "models": ["g-high"],
+          "can_start": true,
+          "windows": [
+            {
+              "account": "a",
+              "window": "5h",
+              "used_percent": 6.05,
+              "resets_in": "3h",
+            },
+          ],
+          "working": 2,
+        },
+      ],
+    }),
+    "agy, Gemini: can start (a 5h 6% used, resets in 3h); 2 at work on it\n  models: g-high",
+  )
+  assert_eq(
+    @crew.say({
+      "workers": [
+        {
+          "worker": "2",
+          "name": "api",
+          "state": "queued",
+          "engine": null,
+          "engines": ["codex", "claude/opus"],
+          "waits_for": ["db (working)"],
+          "files": ["src"],
+        },
+      ],
+    }),
+    "worker 2 \"api\": queued, for codex or claude/opus, files src, after db (working)",
   )
 }
