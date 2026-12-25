@@ -44,6 +44,14 @@
       "end": 224,
       "hash": "2b974f5e0e506ce8",
       "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/edit_wbtest.mbt: `a queued task is edited under its own id, and starts as it then stands`, `what a task waits for is edited: a circle changes nothing, and with nothing left it starts`, `a worker at work is told its new task, and one that takes it over gets that and what was told`"
+    },
+    {
+      "suite": "moonbit",
+      "file": "service/service.mbt",
+      "start": 6,
+      "end": 211,
+      "hash": "59f92379fdff21dd",
+      "reason": "run through the built program by cmd/main/main_wbtest.mbt's tests of changes, db export and each store refusal (store_newer, cursor_expired, bad_store), and by every crew test of cmd/main, whose commands `handle` dispatches"
     }
   ],
   "kept_mutants": [
