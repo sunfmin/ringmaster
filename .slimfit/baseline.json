@@ -28,6 +28,14 @@
       "end": 549,
       "hash": "f86f6c28e25e4820",
       "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by `two starts at once share their crew's one tab`, `engines answers what has quota, by the groups an engine keeps it in` and `an engine stablehand keeps no account of runs on its own login, one at its limit never`; its doctor, on the host's own programs, by `doctor answers its findings, exit 0` (all in cmd/main)"
+    },
+    {
+      "suite": "moonbit",
+      "file": "service/runs.mbt",
+      "start": 5,
+      "end": 316,
+      "hash": "71d3e46a09435d5b",
+      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by `each run keeps its time at work and its tokens, and stats compares them by kind` and `without stablehand the crew runs on the engines' own logins, and passes over one at its limit` (cmd/main/stats_wbtest.mbt)"
     }
   ],
   "kept_mutants": [
