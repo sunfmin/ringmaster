@@ -86,6 +86,7 @@ pub(all) enum Request {
   List
   Show(worker~ : String)
   Stop(worker~ : Array[String], all~ : Bool)
+  Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?)
   Retry(worker~ : String, engine~ : Array[String])
   Take(crew~ : String)
   Log(crew~ : String?)

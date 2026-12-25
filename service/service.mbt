@@ -44,6 +44,37 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
           text(None, Some(plan_file), "--plan-file", "--plan-file"),
           dir,
         )
+      Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~) => {
+        if no_after && !after.is_empty() {
+          raise Refuse(
+            Usage,
+            message="`--after` and `--no-after` do not go together",
+            fix="give one of them",
+          )
+        }
+        let given = (list : Array[String]) => {
+          if list.is_empty() {
+            None
+          } else {
+            Some(list)
+          }
+        }
+        crew.edit(worker, {
+          task: if task is None && task_file is None {
+            None
+          } else {
+            Some(text(task, task_file, "--task", "--task-file"))
+          },
+          files: given(file),
+          after: if no_after {
+            Some([])
+          } else {
+            given(after)
+          },
+          engines: given(engine),
+          kind,
+        })
+      }
       Retry(worker~, engine~) => crew.retry(worker, engine)
       Take(crew=title) => crew.take(title)
       Log(crew=title) => crew.log(title)
