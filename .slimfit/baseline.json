@@ -69,6 +69,12 @@
       "metric": "uncovered_lines",
       "level": 1331.0,
       "reason": "The rise is the queue, plan, edit, stats and one-directory features in service, which run against rex and stablehand alone: the tests in cmd/main assert them through the built program, whose lines coverage does not see. The pure lines that rose with them, in crew and core, have fast tests now (1331 to 1212)."
+    },
+    {
+      "suite": "moonbit",
+      "metric": "test_seconds",
+      "level": 9.911,
+      "reason": "The rise is the tests of queue, plan, edit, stats and one directory, each running the built program many times on stand-ins of rex and stablehand: the processes are what they check, as service has no other seam. The build each run of main_wbtest.mbt repeated is made once now (cmd/main's tests: 8.7 to 7.4 CPU seconds)."
     }
   ],
   "measured": {
