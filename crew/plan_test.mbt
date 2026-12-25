@@ -146,3 +146,23 @@ test "two tasks clash on a file only when neither comes after the other" {
     msg=warnings.join("; "),
   )
 }
+
+///|
+test "text before the first task, a line with no header and a task with no name are faults" {
+  let faults = faults_of("Hello.\n=== \nfiles\n\nText.")
+  assert_eq(faults.length(), 3, msg=faults.join("; "))
+  assert_true(faults[0].contains("before its first"), msg=faults[0])
+  assert_true(faults[1].contains("`files` is no header"), msg=faults[1])
+  assert_true(faults[2].contains("names no task"), msg=faults[2])
+}
+
+///|
+test "a choice is written as it is read, and a task keeps its kind" {
+  for text in ["codex", "claude/opus"] {
+    assert_eq(
+      @crew.Choice::parse(text).map(choice => choice.text()),
+      Some(text),
+    )
+  }
+  assert_eq(plan_of("=== a\nkind: bugfix\n\nA.")[0].kind, "bugfix")
+}

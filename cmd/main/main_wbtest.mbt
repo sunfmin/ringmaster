@@ -1,6 +1,14 @@
 ///|
-/// The binary built for native: the path of its executable.
+/// The path of the binary, once a test built it.
+let built_binary : Ref[String?] = { val: None, }
+
+///|
+/// The binary built for native, once for all the tests: the path of its
+/// executable.
 async fn binary() -> String {
+  if built_binary.val is Some(path) {
+    return path
+  }
   let built = @process.run(
     "moon",
     ["build", "--target", "native", "cmd/main"],
@@ -21,19 +29,15 @@ async fn binary() -> String {
   guard path.next() is Some(path) else {
     fail("`moon build` named no main.exe: \{built.stdout_text()}")
   }
+  built_binary.val = Some(path)
   path
 }
 
 ///|
 /// What the real binary answers `args`: its exit code, stdout and stderr.
-/// `exe` is the binary already built, when a test has it.
-async fn run(args : Array[String], exe? : String) -> (Int32, String, String) {
-  let exe = match exe {
-    Some(exe) => exe
-    None => binary()
-  }
+async fn run(args : Array[String]) -> (Int32, String, String) {
   let ran = @process.run(
-    exe,
+    binary(),
     if args.any(a => a is ("--help" | "--version" | "help")) {
       args
     } else {

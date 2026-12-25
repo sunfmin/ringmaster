@@ -1,20 +1,4 @@
 ///|
-/// Cached path to the built `ringmaster` binary for crew integration tests.
-let crew_exe : Ref[String?] = { val: None, }
-
-///|
-async fn crew_binary() -> String {
-  match crew_exe.val {
-    Some(path) => path
-    None => {
-      let path = binary()
-      crew_exe.val = Some(path)
-      path
-    }
-  }
-}
-
-///|
 /// Isolated environment for one crew test: its own SQLite store, stand-in state
 /// directory, and PATH with `tests/standins` first.
 priv struct CrewEnv {
@@ -26,7 +10,7 @@ priv struct CrewEnv {
 
 ///|
 async fn with_crew(body : async (CrewEnv) -> Unit) -> Unit {
-  let exe = crew_binary()
+  let exe = binary()
   let standins = @fs.realpath("tests/standins")
   let base_path = @env.get_env_var("PATH").unwrap_or("/usr/bin:/bin")
   let path = "\{standins}:\{base_path}"
