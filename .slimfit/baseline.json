@@ -20,6 +20,14 @@
       "end": 1278,
       "hash": "7232642f7fd38b16",
       "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/crew_wbtest.mbt and queue_wbtest.mbt, which assert each command's answer and what reaches the panes: `done then wait tells the event once`, `wait nudges a pane that is idle with no report, then says silent`, `wait restarts a limited worker on the next pick`, `a chain relays itself under one wait, each told the report before it`"
+    },
+    {
+      "suite": "moonbit",
+      "file": "service/outside.mbt",
+      "start": 15,
+      "end": 549,
+      "hash": "f86f6c28e25e4820",
+      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by `two starts at once share their crew's one tab`, `engines answers what has quota, by the groups an engine keeps it in` and `an engine stablehand keeps no account of runs on its own login, one at its limit never`; its doctor, on the host's own programs, by `doctor answers its findings, exit 0` (all in cmd/main)"
     }
   ],
   "kept_mutants": [
