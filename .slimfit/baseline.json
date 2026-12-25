@@ -28,6 +28,14 @@
       "commits_90d": 7,
       "commits_total": 7,
       "reason": "Nearly 580 of its lines are the manual, the one home of every command's help, arguments and Request (core/request.mbt is generated from it); each commit to it changed a command's help. The code is about 100 lines: parse, carry to @service.handle, print. The text split by command would be more places to look, with no smaller interface."
+    },
+    {
+      "suite": "moonbit",
+      "file": "service/service.mbt",
+      "prod_lines": 190,
+      "commits_90d": 5,
+      "commits_total": 5,
+      "reason": "It holds the package's one public function: `handle` opens the store, hands each Request to the crew and turns every error into a refusal in one place. Its churn is an arm for each new command, which the exhaustive match asks for; the arms hold only the reading of a text or a file, done here so that the crew sees plain values."
     }
   ],
   "kept_spans": [
