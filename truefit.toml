@@ -51,7 +51,7 @@ run = ["tests/contract/scene", "tests/standins/stablehand"]
 real = ["tests/contract/scene", "stablehand"]
 needs = "stablehand with an agy account read, a claude-code account with quota left, and jq"
 version = ["stablehand", "--version"]
-no_faults = { why = "it is optional: any call of it that fails is treated as stablehand not there, which the test without it on PATH holds", sha256 = "93c31c12447d2c8eea656438dda9a472d91bd1043f2b7c9009d8f26a43e226f0" }
+no_faults = { why = "it is optional: any call of it that fails is treated as stablehand not there, which the test without it on PATH holds", sha256 = "a77120039b08077f9210d9f76e3c45fc25606e4e5bdf6a09c572910b1c33f840" }
 
 [[standin.case]]
 name = "an-empty-register"

@@ -78,9 +78,9 @@ none)
   : >"$STANDIN_DIR/picks"
   passes order "$program" order show
   "$program" status | jq -c .
-  # Nothing picked: no engine, and why, a line each.
+  # Nothing picked: no engine, and why, a line each, its reason read.
   "$program" pick --engine codex |
-    jq -c '[.engine, (.why | type), (.why[0] | .engine, (.why | type))]'
+    jq -c '[.engine, (.why | type), (.why[0] | .engine, .reason, (.why | type))]'
   ;;
 picked)
   "$program" pick --engine claude-code |

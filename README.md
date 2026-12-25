@@ -28,7 +28,7 @@ ringmaster stop --all
 
 To queue many tasks with what each comes after, and leave them to run, use `ringmaster plan`; `ringmaster engines` shows which engine has quota to choose from, and `ringmaster stats` how long each took and how many tokens it used on tasks of a kind.
 
-It needs Rex and at least one engine. `stablehand` is optional: with it, workers run on any of several accounts and their quota is known; without it, on each engine's own login.
+It needs Rex and at least one engine. `stablehand` is optional: with it, workers run on any of several accounts and their quota is known; without it, or for an engine it keeps no account of, on the engine's own login.
 
 Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
 

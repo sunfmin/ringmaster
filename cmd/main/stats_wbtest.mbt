@@ -73,16 +73,61 @@ async test "each run keeps its time at work and its tokens, and stats compares t
 }
 
 ///|
+/// The same with a PATH of only these stand-ins and engines.
+async fn CrewEnv::with_only(
+  self : CrewEnv,
+  standins : Array[String],
+  engines : Array[String],
+) -> CrewEnv {
+  let bin = "\{self.standin}/bin"
+  @fs.mkdir(bin, recursive=true, allow_existing=true)
+  for name in standins {
+    @fs.symlink(target=@fs.realpath("tests/standins/\{name}"), "\{bin}/\{name}")
+  }
+  for engine in engines {
+    @fs.symlink(target="/usr/bin/true", "\{bin}/\{engine}")
+  }
+  { ..self, path: "\{bin}:/usr/bin:/bin", }
+}
+
+///|
+async test "an engine stablehand keeps no account of runs on its own login, one at its limit never" {
+  with_crew(env => {
+    let env = env.with_only(["rex", "stablehand"], ["codex", "agy", "claude"])
+    env.set_picks("agy agy-1\n")
+    env.set_limited("agy-1\n")
+    let start = engine => {
+      env.run([
+        "start", "--crew", "login page", "--name", engine, "--task", "Work", "--engine",
+        engine,
+      ])
+    }
+    let (code, out, _) = env.run(["engines"])
+    assert_eq(code, 0, msg=out)
+    assert_eq(
+      obj_arr(parse_obj(out), "engines").map(row => {
+        obj_bool(as_obj(row), "can_start")
+      }),
+      [true, false, true],
+      msg=out,
+    )
+    let (code, out, _) = start("agy")
+    assert_eq(code, 42, msg=out)
+    let (code, out, _) = start("codex")
+    assert_eq(code, 0, msg=out)
+    let worker = parse_obj(out)
+    assert_eq(obj_str(worker, "engine"), "codex")
+    assert_eq(worker.get("account"), Some(Json::null()))
+    let calls = env.calls()
+    assert_true(calls.contains(" -- codex --dangerously"), msg=calls)
+    assert_false(calls.contains("stablehand run"), msg=calls)
+  })
+}
+
+///|
 async test "without stablehand the crew runs on the engines' own logins, and passes over one at its limit" {
   with_crew(env => {
-    // A PATH with Rex and two engines, and no stablehand.
-    let bin = "\{env.standin}/bin"
-    @fs.mkdir(bin, recursive=true, allow_existing=true)
-    @fs.symlink(target=@fs.realpath("tests/standins/rex"), "\{bin}/rex")
-    for engine in ["codex", "claude"] {
-      @fs.symlink(target="/usr/bin/true", "\{bin}/\{engine}")
-    }
-    let env = { ..env, path: "\{bin}:/usr/bin:/bin", }
+    let env = env.with_only(["rex"], ["codex", "claude"])
     let (code, out, _) = env.run([
       "start", "--crew", "login page", "--name", "api", "--task", "Work",
     ])

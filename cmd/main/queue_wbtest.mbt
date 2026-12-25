@@ -156,7 +156,8 @@ async test "independent tasks start at once, each on an engine it names, and onl
   with_crew(env => {
     // Codex has none: `left` runs on the next engine it names, not on the
     // first with quota.
-    env.set_picks("agy agy-1\nclaude-code claude-1\n")
+    env.set_picks("codex codex-1\nagy agy-1\nclaude-code claude-1\n")
+    env.set_limited("codex-1\n")
     let workers = env.planned(
       (
         #|=== left
@@ -369,7 +370,8 @@ async test "no quota with nothing at work is exit 42, and the task stays queued"
   with_crew(env => {
     env.planned(chain) |> ignore
     env.finish("db")
-    env.set_picks("# none has quota\n")
+    env.set_picks("codex codex-1\n")
+    env.set_limited("codex-1\n")
     // The report not told yet comes first; a refusal would hide it.
     let answer = env.relay([])
     assert_eq(states(answer, "events"), ["db:done"])

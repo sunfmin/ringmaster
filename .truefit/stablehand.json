@@ -6,12 +6,12 @@
     "the-windows-of-an-account": "agree"
   },
   "date": "2026-12-25",
-  "digest": "789c6f40c83185835b2b9b16e46930c3753a797a9f9a4fe6af008270b7b349d5",
+  "digest": "cb661b761861cef0321247a52e2c1eb97549afa6f93516319ebc3ee096ac20de",
   "inputs": {
-    "tests/contract/scene": "11ea3013f39f8983ee274f2ff078f9217a08f36c219c12d5066eca122e8e7ce6",
-    "tests/standins/stablehand": "93c31c12447d2c8eea656438dda9a472d91bd1043f2b7c9009d8f26a43e226f0",
+    "tests/contract/scene": "6cb2252e69cbb4ffb8969ef368aa52b4ccd8778d793ae5955808e09fc04a4ad6",
+    "tests/standins/stablehand": "a77120039b08077f9210d9f76e3c45fc25606e4e5bdf6a09c572910b1c33f840",
     "truefit.toml [[standin]]": "87733d59e6bd5431cbecfbfef1d20e4042b6568fb6145ab02fb3141aa4e203cf"
   },
   "target": null,
-  "version": "stablehand 0.1.161+1.g229e4a1"
+  "version": "stablehand 0.1.167"
 }
