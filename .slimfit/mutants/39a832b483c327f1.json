@@ -1,0 +1,16 @@
+{
+  "tree": "d53c70a75a41be9b55c0b63de274a347bd7d5f56+72478295353f26aa",
+  "picker": "grok:01a2addf-b238-7d11-9290-aa6850f0547e:grok-4.7-build",
+  "author": "claude-code:42e3f381-89a1-51a9-aba3-8488673842bf:opus",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:345:18: replace self.files.is_empty() with false in Worker::theirs [m-67c802e4d2e75fac]",
+        "why": "An empty file list still joins to a MAINLY YOURS line the updated tests accept, and nothing asserts the empty-list wording \"whatever the task needs\".",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 32
+}

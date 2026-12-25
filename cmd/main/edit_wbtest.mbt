@@ -87,7 +87,10 @@ async test "a worker at work is told its new task, and one that takes it over ge
     env.ok(["edit", "api", "--kind", "bugfix"]) |> ignore
     let sent = env.calls()
     assert_true(sent.contains("New words"), msg=sent)
-    assert_true(sent.contains("MAINLY YOURS, no fence: "), msg=sent)
+    assert_true(
+      sent.contains("MAINLY YOURS, no fence: whatever the task needs"),
+      msg=sent,
+    )
     env.ok(["stop", "--worker", "api"]) |> ignore
     env.ok(["edit", "api", "--file", "src"]) |> ignore
     assert_eq(env.opened().length(), 1)

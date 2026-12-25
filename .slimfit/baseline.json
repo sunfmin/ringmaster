@@ -1,12 +1,12 @@
 {
   "suites": {
     "moonbit": {
-      "prod_lines": 6048,
-      "test_lines": 2214,
-      "tests": 84,
+      "prod_lines": 6057,
+      "test_lines": 2517,
+      "tests": 92,
       "failures": 0,
       "test_seconds": 3.387,
-      "covered_lines": 992,
+      "covered_lines": 1111,
       "uncovered_lines": 336
     }
   },
@@ -41,14 +41,6 @@
   "kept_spans": [
     {
       "suite": "moonbit",
-      "file": "service/crew.mbt",
-      "start": 39,
-      "end": 1278,
-      "hash": "7232642f7fd38b16",
-      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/crew_wbtest.mbt and queue_wbtest.mbt, which assert each command's answer and what reaches the panes: `done then wait tells the event once`, `wait nudges a pane that is idle with no report, then says silent`, `wait restarts a limited worker on the next pick`, `a chain relays itself under one wait, each told the report before it`"
-    },
-    {
-      "suite": "moonbit",
       "file": "service/outside.mbt",
       "start": 15,
       "end": 549,
@@ -62,14 +54,6 @@
       "end": 316,
       "hash": "71d3e46a09435d5b",
       "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by `each run keeps its time at work and its tokens, and stats compares them by kind` and `without stablehand the crew runs on the engines' own logins, and passes over one at its limit` (cmd/main/stats_wbtest.mbt)"
-    },
-    {
-      "suite": "moonbit",
-      "file": "service/edit.mbt",
-      "start": 25,
-      "end": 224,
-      "hash": "2b974f5e0e506ce8",
-      "reason": "run through the built program, on stand-ins of rex and stablehand (tests/standins), by cmd/main/edit_wbtest.mbt: `a queued task is edited under its own id, and starts as it then stands`, `what a task waits for is edited: a circle changes nothing, and with nothing left it starts`, `a worker at work is told its new task, and one that takes it over gets that and what was told`"
     },
     {
       "suite": "moonbit",
@@ -105,8 +89,8 @@
   ],
   "measured": {
     "moonbit": {
-      "uncovered_lines": 1331,
-      "test_seconds": 9.911
+      "uncovered_lines": 1212,
+      "test_seconds": 8.126
     }
   }
 }
