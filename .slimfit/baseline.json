@@ -1,21 +1,30 @@
 {
   "suites": {
     "moonbit": {
-      "prod_lines": 5663,
-      "test_lines": 2022,
-      "tests": 77,
+      "prod_lines": 6007,
+      "test_lines": 2153,
+      "tests": 82,
       "failures": 0,
       "test_seconds": 3.387,
-      "covered_lines": 983,
+      "covered_lines": 992,
       "uncovered_lines": 336
     }
   },
   "loosened": [],
   "kept": [],
+  "kept_mutants": [
+    {
+      "suite": "moonbit",
+      "mutant": "service/edit.mbt: replace true with false in Crew::amend",
+      "at": "56:18",
+      "hash": "c540cc36407b25a0",
+      "reason": "Equivalent: circle is set just before this return, and amend raises on it before it reads held; nothing was written in the transaction yet."
+    }
+  ],
   "measured": {
     "moonbit": {
-      "uncovered_lines": 1209,
-      "test_seconds": 7.393
+      "uncovered_lines": 1315,
+      "test_seconds": 8.402
     }
   }
 }

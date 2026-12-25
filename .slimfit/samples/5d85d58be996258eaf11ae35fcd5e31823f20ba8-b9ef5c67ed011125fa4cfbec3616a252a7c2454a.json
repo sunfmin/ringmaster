@@ -1,0 +1,34 @@
+{
+  "tip": "5d85d58be996258eaf11ae35fcd5e31823f20ba8",
+  "from": "b9ef5c67ed011125fa4cfbec3616a252a7c2454a",
+  "pool": 72,
+  "drawn": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:216:12: replace false with true in change [m-211d4ea38fb7ef00]",
+        "outcome": "killed",
+        "at": "10:12"
+      },
+      {
+        "name": "service/edit.mbt:165:8: replace after is Some(after) with false in Crew::amend [m-611d6e12fde44c35]",
+        "outcome": "unviable",
+        "at": "63:8"
+      },
+      {
+        "name": "service/edit.mbt:113:8: replace list.is_empty() with false in Crew::amend [m-f3accd789faa0140]",
+        "outcome": "survived",
+        "at": "11:8"
+      },
+      {
+        "name": "service/edit.mbt:60:6: replace self.ready().iter().find_first(w => w.id == id) is Some(worker) with false in Crew::edit [m-5dab458bf191f41a]",
+        "outcome": "unviable",
+        "at": "41:6"
+      },
+      {
+        "name": "service/edit.mbt:158:18: replace true with false in Crew::amend [m-8a3a03e740ed9df9]",
+        "outcome": "survived",
+        "at": "56:18"
+      }
+    ]
+  }
+}
