@@ -20,6 +20,14 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Deep already: the package's whole interface is `handle` (one Request in, one Answer out), and this file is the crew's life behind it: its rows, start, tend, hand-over, wait, tell. All of it turns on one worker's state, changed only through `change`, so splitting it would spread that over files and hide nothing more. What is pure is in crew, the programs in outside.mbt. It grew by features (queue, edit, one directory), not by rework."
+    },
+    {
+      "suite": "moonbit",
+      "file": "cmd/main/main.mbt",
+      "prod_lines": 675,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Nearly 580 of its lines are the manual, the one home of every command's help, arguments and Request (core/request.mbt is generated from it); each commit to it changed a command's help. The code is about 100 lines: parse, carry to @service.handle, print. The text split by command would be more places to look, with no smaller interface."
     }
   ],
   "kept_spans": [
