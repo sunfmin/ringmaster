@@ -1,0 +1,34 @@
+{
+  "tip": "1e269610e06fcd797f567a0049d01c75761f24ef",
+  "from": "eaeb54bb7e4a0ea623ec29c6e81a9cd5c77b2a48",
+  "pool": 6,
+  "drawn": {
+    "moonbit": [
+      {
+        "name": "service/outside.mbt:275:15: replace self.first_fit(own, passed) is Some(pick) with false in Crew::pick [m-6a2c7ba4a84f8b82]",
+        "outcome": "unviable",
+        "at": "36:15"
+      },
+      {
+        "name": "service/outside.mbt:273:8: replace own.is_empty() with true in Crew::pick [m-b7563da4fa4484cc]",
+        "outcome": "killed",
+        "at": "34:8"
+      },
+      {
+        "name": "service/outside.mbt:275:15: replace self.first_fit(own, passed) is Some(pick) with true in Crew::pick [m-43616d5d51fb0145]",
+        "outcome": "unviable",
+        "at": "36:15"
+      },
+      {
+        "name": "service/outside.mbt:472:41: replace == with != in unkept [m-da2dd63ea1e83af2]",
+        "outcome": "killed",
+        "at": "3:41"
+      },
+      {
+        "name": "service/outside.mbt:471:48: replace && with || in unkept [m-ec0f88de4ebd20d5]",
+        "outcome": "unviable",
+        "at": "2:48"
+      }
+    ]
+  }
+}

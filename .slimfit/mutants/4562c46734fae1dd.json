@@ -1,0 +1,16 @@
+{
+  "tree": "1e269610e06fcd797f567a0049d01c75761f24ef+bafed23d75959392",
+  "picker": "grok:01a2ab6d-2b15-7f83-b174-3d43acebde0c:grok-4.7-build",
+  "author": "claude-code:3ce74f73-a34d-5ef2-80ca-c40be0ad5f1b:opus",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/outside.mbt:273:8: replace own.is_empty() with false in Crew::pick [m-b5ec294501bd8f09]",
+        "why": "An empty unkept list still falls through first_fit of no choices into no_quota, and the new tests lock exit status and can_start while leaving the dropped passed_over wording unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 41
+}

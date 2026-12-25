@@ -113,6 +113,8 @@ async test "an engine stablehand keeps no account of runs on its own login, one 
     )
     let (code, out, _) = start("agy")
     assert_eq(code, 42, msg=out)
+    // The refusal says which account was passed over, and why.
+    assert_true(out.contains("agy agy-1: a limit holds"), msg=out)
     let (code, out, _) = start("codex")
     assert_eq(code, 0, msg=out)
     let worker = parse_obj(out)
