@@ -12,6 +12,16 @@
   },
   "loosened": [],
   "kept": [],
+  "kept_files": [
+    {
+      "suite": "moonbit",
+      "file": "service/crew.mbt",
+      "prod_lines": 1046,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Deep already: the package's whole interface is `handle` (one Request in, one Answer out), and this file is the crew's life behind it: its rows, start, tend, hand-over, wait, tell. All of it turns on one worker's state, changed only through `change`, so splitting it would spread that over files and hide nothing more. What is pure is in crew, the programs in outside.mbt. It grew by features (queue, edit, one directory), not by rework."
+    }
+  ],
   "kept_spans": [
     {
       "suite": "moonbit",
