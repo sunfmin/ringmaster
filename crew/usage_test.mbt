@@ -101,3 +101,33 @@ test "runs are compared within their kind, by the medians of those done" {
     [("claude/haiku", 3, 20, 40), ("claude/opus", 1, 90, 110)],
   )
 }
+
+///|
+test "kinds are told apart, and the median of two is their mean" {
+  let run = (kind : String, seconds : Double) => {
+    let json : Json = {
+      "engine": "agy",
+      "kind": Json::string(kind),
+      "outcome": "done",
+      "seconds": Json::number(seconds),
+    }
+    json
+  }
+  let rows = @crew.compare([run("a", 1), run("b", 10), run("b", 20)])
+  assert_eq(
+    rows.map(row => {
+      guard row
+        is {
+          "kind": String(kind),
+          "on": String(on),
+          "seconds": Number(seconds, ..),
+          "measured": Number(measured, ..),
+          ..
+        } else {
+        fail("no row")
+      }
+      (kind, on, seconds, measured)
+    }),
+    [("a", "agy", 1, 0), ("b", "agy", 15, 0)],
+  )
+}
