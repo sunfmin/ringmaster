@@ -42,7 +42,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|The pane opens in a tab of your Rex session named by `--crew`, without taking the focus. Name the crew for the work, never `workers`: a person finds the tab by it. Workers of one crew share its tab, four to a tab, then `<crew> 2`. The engine runs its own interactive screen with every permission granted, so a person can watch it and type at it. The dialogs an engine opens as it starts (trust this folder, switch model) are answered for you: a start trusts `--dir`.
           #|
-          #|Start independent tasks at once, in parallel calls: there is no limit on how many. All workers edit the one directory. Name each one's files with `--file`: the others are told them, and `warnings` names those another live worker has too. The worker is also told to run only the tests of what it changed, to leave errors in others' files alone, to write nothing with git, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
+          #|Start independent tasks at once, in parallel calls: there is no limit on how many. All your workers edit the one directory, whatever their crew: make no worktree, clone or copy for any of them. Another `--dir` is refused while one of them has a task unfinished or a pane open. Name each one's files with `--file`: the others are told them, and `warnings` names those another live worker has too. The worker is also told to run only the tests of what it changed, to leave errors in others' files alone, to work in no copy of the directory, to write nothing with git, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
           #|
           #|You know the task, so choose what runs it: read `ringmaster engines` for what has quota and `ringmaster stats` for what was quick and used few tokens on tasks of its kind, then give `--engine`, the best for the task first, then what will do. When a worker runs out of quota, `wait` hands its task to the next of these; with none left you are told, `limited`, and choose again.
           #|
@@ -97,7 +97,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "dir",
-            help="The directory it works in; this one when not given.",
+            help="The directory all your workers edit; this one when not given.",
             value_name="DIR",
             field=Optional(Text),
           ),
@@ -161,7 +161,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "dir",
-            help="The directory they work in; this one when not given.",
+            help="The directory all your workers edit, as for `start`; this one when not given.",
             value_name="DIR",
             field=Optional(Text),
           ),
@@ -552,7 +552,7 @@ fn manual() -> @help.Help[Command] {
   @help.Help::new(
     @core.binary,
     text=(
-      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice.
+      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. A worker in a second directory is refused.
       #|
       #|1. Split the work into tasks that touch different files, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
       #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
