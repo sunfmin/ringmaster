@@ -1,0 +1,19 @@
+{
+  "tip": "d53c70a75a41be9b55c0b63de274a347bd7d5f56",
+  "from": "5bd934ad907f21d4d1757f14bdabccc17dad4e48",
+  "pool": 2,
+  "drawn": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:345:18: replace self.files.is_empty() with true in Worker::theirs [m-bf9c7d8569055b0f]",
+        "outcome": "killed",
+        "at": "2:18"
+      },
+      {
+        "name": "crew/say.mbt:135:36: replace + with - in warned [m-c7f5795dea851eb8]",
+        "outcome": "unviable",
+        "at": "3:36"
+      }
+    ]
+  }
+}
