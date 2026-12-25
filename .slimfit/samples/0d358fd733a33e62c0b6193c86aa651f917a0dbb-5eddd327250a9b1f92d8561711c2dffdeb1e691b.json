@@ -1,0 +1,34 @@
+{
+  "tip": "0d358fd733a33e62c0b6193c86aa651f917a0dbb",
+  "from": "5eddd327250a9b1f92d8561711c2dffdeb1e691b",
+  "pool": 11,
+  "drawn": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:596:46: replace false with true in Crew::start [m-e625faf7ccc58333]",
+        "outcome": "killed",
+        "at": "9:46"
+      },
+      {
+        "name": "service/crew.mbt:686:46: replace false with true in Crew::retry [m-6bf912306c410bfc]",
+        "outcome": "killed",
+        "at": "9:46"
+      },
+      {
+        "name": "service/crew.mbt:695:13: replace wish.is_empty() with false in Crew::retry [m-b7b99b4ba5725135]",
+        "outcome": "survived",
+        "at": "18:13"
+      },
+      {
+        "name": "service/crew.mbt:648:8: replace self.one_directory(tx, dir) is Some(error) with false in Crew::plan [m-c947ed7dca49bbea]",
+        "outcome": "unviable",
+        "at": "34:8"
+      },
+      {
+        "name": "service/crew.mbt:695:13: replace wish.is_empty() with true in Crew::retry [m-4598dff475faecb0]",
+        "outcome": "survived",
+        "at": "18:13"
+      }
+    ]
+  }
+}

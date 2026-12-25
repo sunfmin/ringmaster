@@ -500,3 +500,24 @@ async test "a director's workers share one directory: another is refused while o
     accepted(["retry", "ui"])
   })
 }
+
+///|
+async test "a retry runs on the engines the task named, or on those it names itself" {
+  with_crew(env => {
+    let ran_on = async fn(args : Array[String]) {
+      let worker = env.ok(args)
+      env.ok(["stop", "--worker", "api"]) |> ignore
+      (obj_str(worker, "engine"), worker.get("model"))
+    }
+    let opus = ("claude", Some(Json::string("opus")))
+    assert_eq(
+      ran_on([
+        "start", "--crew", "shop", "--name", "api", "--task", "Work", "--engine",
+        "claude/opus",
+      ]),
+      opus,
+    )
+    assert_eq(ran_on(["retry", "api"]), opus)
+    assert_eq(ran_on(["retry", "api", "--engine", "agy"]).0, "agy")
+  })
+}

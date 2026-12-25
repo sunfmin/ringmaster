@@ -1,0 +1,7 @@
+{
+  "tree": "0d358fd733a33e62c0b6193c86aa651f917a0dbb+e99cf4aa833e2bcb",
+  "picker": "grok:01a2ad2b-5318-7f30-8545-3baa8a04c246:grok-4.7-build",
+  "author": "claude-code:736183f6-7124-5147-863d-d03fe1e44b99:opus",
+  "none": "The new test holds every added branch of one_directory and of its start, plan and retry calls — allow while nobody else is held, refuse another directory while a task or a done pane remains — and the dry-run flag stays on writes those tests already see committed.",
+  "added_lines": 55
+}
