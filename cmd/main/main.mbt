@@ -415,7 +415,7 @@ impl @help.Command for Command with fn help(self) {
         "engines",
         group=by_the_agent,
         text=(
-          #|Answers what a worker can run on now, for you to choose: each engine, by group of models where its quota is kept by group, whether one more can start, how much of each quota window is used and when it resets, the models it names, and how many workers are on it. Read from stablehand. Without it, every engine runs on its own login: this says which are installed and which met a limit within the hour, and not how much is left. Changes nothing.
+          #|Answers what a worker can run on now, for you to choose: each engine, by group of models where its quota is kept by group, whether one more can start, how much of each quota window is used and when it resets, the models it names, and how many workers are on it. Read from stablehand. Without it, or with no account of an engine kept in it, the engine runs on its own login: this says whether it is installed and whether it met a limit within the hour, and not how much is left. Changes nothing.
         ),
       )
     Doctor =>

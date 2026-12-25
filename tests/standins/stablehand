@@ -152,8 +152,17 @@ if ($cmd eq 'pick') {
         : 'null';
       return qq({"engine":"$eng","model":$mod,"account":"$acc","why":[]}\n);
     }
-    my $kind = json_escape($want_norm // 'codex');
-    return qq({"none":true,"until":null,"why":[{"engine":"$kind","account":null,"why":"no $kind account has quota"}]}\n);
+    my @why;
+    for my $kind (defined $want_norm ? $want_norm : ('codex', 'agy', 'claude-code')) {
+      my $eng = json_escape($kind);
+      my @kept = grep { norm_engine($_->{engine}) eq $kind } @pool;
+      push @why, qq({"engine":"$eng","model":null,"account":null,"reason":"no_account","why":"no $eng account is kept: skipped"}) unless @kept;
+      for my $item (@kept) {
+        my $acc = json_escape($item->{account});
+        push @why, qq({"engine":"$eng","model":null,"account":"$acc","reason":"limit","why":"a limit holds"});
+      }
+    }
+    return '{"none":true,"until":null,"why":[' . join(',', @why) . "]}\n";
   });
   print $out;
   exit 0;

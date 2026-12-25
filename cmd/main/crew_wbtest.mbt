@@ -95,6 +95,12 @@ async fn CrewEnv::set_picks(self : CrewEnv, picks : String) -> Unit {
 }
 
 ///|
+/// Books the accounts named, a line each, at their limit.
+async fn CrewEnv::set_limited(self : CrewEnv, accounts : String) -> Unit {
+  @fs.write_text("\{self.standin}/limited", accounts)
+}
+
+///|
 async fn CrewEnv::read_opt(self : CrewEnv, name : String) -> String {
   let path = "\{self.standin}/\{name}"
   if @fs.exists(path) {
@@ -543,7 +549,8 @@ async test "engines answers what has quota, by the groups an engine keeps it in"
         #|{"accounts":[{"engine":"agy","name":"agy-1","off":false,"windows":[{"name":"g","group":"Gemini","models":["g-high"],"used_percent":2.5,"resets_in":"3h"},{"name":"c","group":"Claude","models":["o-high"],"used_percent":100,"resets_in":"4h"}]},{"engine":"codex","name":"off-1","off":true,"windows":[{"name":"p","group":null,"models":[],"used_percent":1,"resets_in":"1h"}]}]}
       ),
     )
-    env.set_picks("agy agy-1")
+    env.set_picks("agy agy-1\ncodex codex-1\nclaude-code claude-1\n")
+    env.set_limited("codex-1\nclaude-1\n")
     let (code, out, err) = env.run(["engines"])
     assert_eq((code, err), (0, ""), msg=out)
     let rows = obj_arr(parse_obj(out), "engines").map(row => as_obj(row))

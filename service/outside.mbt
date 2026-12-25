@@ -234,9 +234,9 @@ priv struct Pick {
 
 ///|
 /// The first of the choices with quota left, on the account stablehand
-/// picks; with no choice, what comes first in stablehand's order. Without
-/// stablehand, the first that is installed and met no limit lately, on its
-/// engine's own login.
+/// picks; with no choice, what comes first in stablehand's order. One
+/// stablehand keeps no account for, or any without stablehand, runs on its
+/// engine's own login, if installed and at no limit lately.
 async fn Crew::pick(self : Crew, wish : Array[@crew.Choice]) -> Pick {
   let walks = if wish.is_empty() {
     [[]]
@@ -269,7 +269,12 @@ async fn Crew::pick(self : Crew, wish : Array[@crew.Choice]) -> Pick {
       }
       return { engine, model, account: string("account"), }
     }
-    passed.push(passed_over(json))
+    let own = unkept(json)
+    if own.is_empty() {
+      passed.push(passed_over(json))
+    } else if self.first_fit(own, passed) is Some(pick) {
+      return pick
+    }
   }
   raise no_quota(passed)
 }
@@ -297,14 +302,32 @@ async fn Crew::pick_alone(self : Crew, wish : Array[@crew.Choice]) -> Pick {
     wish
   }
   let passed = []
-  for choice in wish {
+  guard self.first_fit(wish, passed) is Some(pick) else {
+    raise no_quota(passed)
+  }
+  pick
+}
+
+///|
+/// The first of the choices that can start on its engine's own login; why
+/// each before it cannot is added to `passed`.
+async fn Crew::first_fit(
+  self : Crew,
+  choices : Array[@crew.Choice],
+  passed : Array[String],
+) -> Pick? {
+  for choice in choices {
     match self.unfit(choice) {
       None =>
-        return { engine: choice.engine, model: choice.model, account: None, }
+        return Some({
+          engine: choice.engine,
+          model: choice.model,
+          account: None,
+        })
       Some(why) => passed.push("\{choice.text()}: \{why}")
     }
   }
-  raise no_quota(passed)
+  None
 }
 
 ///|
@@ -437,6 +460,28 @@ fn Crew::on(self : Crew, engine : @crew.Engine) -> Int64 raise {
       "SELECT COUNT(*) FROM workers WHERE engine = ? AND state IN ('starting', 'working')",
       [Text(engine.name())],
     )[0].int64(0)
+  })
+}
+
+///|
+/// What `stablehand pick` walked, when it keeps no account for any of it;
+/// empty when it passed over even one account it keeps, or walked no engine
+/// known here.
+fn unkept(json : Json) -> Array[@crew.Choice] {
+  guard field(json, "why") is Some(Array(why)) &&
+    why.all(one => field(one, "reason") == Some(Json::string("no_account"))) else {
+    return []
+  }
+  why.filter_map(one => {
+    guard field(one, "engine") is Some(String(name)) &&
+      @crew.Engine::parse(name) is Some(engine) else {
+      return None
+    }
+    let model = match field(one, "model") {
+      Some(String(model)) => Some(model)
+      _ => None
+    }
+    Some(@crew.Choice::{ engine, model, })
   })
 }
 
