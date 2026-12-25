@@ -1,0 +1,532 @@
+///|
+/// Cached path to the built `ringmaster` binary for crew integration tests.
+let crew_exe : Ref[String?] = { val: None, }
+
+///|
+async fn crew_binary() -> String {
+  match crew_exe.val {
+    Some(path) => path
+    None => {
+      let path = binary()
+      crew_exe.val = Some(path)
+      path
+    }
+  }
+}
+
+///|
+/// Isolated environment for one crew test: its own SQLite store, stand-in state
+/// directory, and PATH with `tests/standins` first.
+priv struct CrewEnv {
+  exe : String
+  db : String
+  standin : String
+  path : String
+}
+
+///|
+async fn with_crew(body : async (CrewEnv) -> Unit) -> Unit {
+  let exe = crew_binary()
+  let standins = @fs.realpath("tests/standins")
+  let base_path = @env.get_env_var("PATH").unwrap_or("/usr/bin:/bin")
+  let path = "\{standins}:\{base_path}"
+  @scratch.with_dir("crew", async fn(root) {
+    let standin = "\{root}/standin"
+    @fs.mkdir(standin, recursive=true, allow_existing=true)
+    let env = { exe, db: "\{root}/ringmaster.db", standin, path, }
+    body(env)
+    // The director's own pane is never split, typed at, read or closed.
+    for line in env.calls().split("\n") {
+      assert_false(
+        line.contains("-b block:0") || line.contains("close block:0"),
+        msg=line.to_owned(),
+      )
+    }
+  })
+}
+
+///|
+async fn CrewEnv::run(
+  self : CrewEnv,
+  args : Array[String],
+) -> (Int32, String, String) {
+  let extra_env : Map[String, String] = {
+    "RINGMASTER_DB": self.db,
+    "REX_BLOCK": "block:0",
+    "STANDIN_DIR": self.standin,
+    "PATH": self.path,
+  }
+  let ran = @process.run(
+    self.exe,
+    [..args, "--json"],
+    extra_env~,
+    stdin=Empty,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  )
+  (ran.exit_code, ran.stdout_text(), ran.stderr_text())
+}
+
+///|
+async fn CrewEnv::set_status(
+  self : CrewEnv,
+  block : String,
+  status : String,
+) -> Unit {
+  @fs.write_text("\{self.standin}/\{block}.status", status)
+}
+
+///|
+async fn CrewEnv::set_screen(
+  self : CrewEnv,
+  block : String,
+  screen : String,
+) -> Unit {
+  @fs.write_text("\{self.standin}/\{block}.screen", screen)
+}
+
+///|
+async fn CrewEnv::set_picks(self : CrewEnv, picks : String) -> Unit {
+  @fs.write_text("\{self.standin}/picks", picks)
+}
+
+///|
+async fn CrewEnv::read_opt(self : CrewEnv, name : String) -> String {
+  let path = "\{self.standin}/\{name}"
+  if @fs.exists(path) {
+    @fs.read_text(path)
+  } else {
+    ""
+  }
+}
+
+///|
+async fn CrewEnv::calls(self : CrewEnv) -> String {
+  self.read_opt("calls")
+}
+
+///|
+async fn CrewEnv::sent(self : CrewEnv, block : String) -> String {
+  self.read_opt("\{block}.sent")
+}
+
+///|
+async fn CrewEnv::keys(self : CrewEnv, block : String) -> String {
+  self.read_opt("\{block}.keys")
+}
+
+///|
+async fn CrewEnv::block_exists(self : CrewEnv, block : String) -> Bool {
+  @fs.exists("\{self.standin}/\{block}.status")
+}
+
+///|
+fn parse_obj(text : String) -> Map[String, Json] raise {
+  guard @json.parse(text) is Object(obj) else { fail("not an object: \{text}") }
+  obj
+}
+
+///|
+fn obj_str(obj : Map[String, Json], key : String) -> String raise {
+  guard obj.get(key) is Some(String(val)) else {
+    fail("expected string `\{key}` in \{Json::object(obj).stringify()}")
+  }
+  val
+}
+
+///|
+fn obj_arr(obj : Map[String, Json], key : String) -> Array[Json] raise {
+  guard obj.get(key) is Some(Array(val)) else {
+    fail("expected array `\{key}` in \{Json::object(obj).stringify()}")
+  }
+  val
+}
+
+///|
+fn obj_bool(obj : Map[String, Json], key : String) -> Bool raise {
+  match obj.get(key) {
+    Some(True) => true
+    Some(False) => false
+    _ => fail("expected bool `\{key}` in \{Json::object(obj).stringify()}")
+  }
+}
+
+///|
+fn as_obj(json : Json) -> Map[String, Json] raise {
+  guard json is Object(obj) else {
+    fail("expected object: \{json.stringify()}")
+  }
+  obj
+}
+
+///|
+async test "start answers the worker and logs the stablehand run line" {
+  with_crew(env => {
+    let (code, out, err) = env.run([
+      "start", "--crew", "login page", "--name", "api", "--task", "Add health endpoint",
+      "--file", "src/api",
+    ])
+    assert_eq((code, err), (0, ""))
+    let obj = parse_obj(out)
+    assert_eq(obj_str(obj, "worker"), "1")
+    assert_eq(obj_str(obj, "name"), "api")
+    assert_eq(obj_str(obj, "engine"), "codex")
+    assert_eq(obj_str(obj, "account"), "codex-1")
+    assert_eq(obj_str(obj, "block"), "block:1")
+    assert_eq(obj_str(obj, "state"), "working")
+    assert_eq(obj.get("result"), Some(Json::null()))
+    assert_eq(obj_arr(obj, "files"), [Json::string("src/api")])
+    assert_eq(obj_arr(obj, "warnings"), [])
+    let calls = env.calls()
+    assert_true(
+      calls.contains("rex window new login page -s block:0"),
+      msg=calls,
+    )
+    assert_true(
+      calls.contains(
+        "stablehand run --account codex-1 -- codex --dangerously-bypass-approvals-and-sandbox",
+      ),
+      msg=calls,
+    )
+  })
+}
+
+///|
+async test "done then wait tells the event once" {
+  with_crew(env => {
+    let (code, _, err) = env.run([
+      "start", "--crew", "login page", "--name", "w1", "--task", "Implement feature",
+    ])
+    assert_eq((code, err), (0, ""))
+
+    let (code, out, err) = env.run([
+      "done", "1", "--result", "implemented and tested",
+    ])
+    assert_eq((code, err), (0, ""))
+    let done_obj = parse_obj(out)
+    assert_eq(obj_str(done_obj, "state"), "done")
+    assert_eq(obj_str(done_obj, "result"), "implemented and tested")
+
+    let (code, out, err) = env.run(["wait"])
+    assert_eq((code, err), (0, ""))
+    let w1 = parse_obj(out)
+    assert_eq(obj_bool(w1, "timed_out"), false)
+    assert_eq(obj_arr(w1, "working"), [])
+    let events = obj_arr(w1, "events")
+    assert_eq(events.length(), 1)
+    let ev = as_obj(events[0])
+    assert_eq(obj_str(ev, "worker"), "1")
+    assert_eq(obj_str(ev, "state"), "done")
+    assert_eq(obj_str(ev, "result"), "implemented and tested")
+
+    // A second wait sees no untold event.
+    let (code, out, err) = env.run(["wait"])
+    assert_eq((code, err), (0, ""))
+    let w2 = parse_obj(out)
+    assert_eq(obj_bool(w2, "timed_out"), false)
+    assert_eq(obj_arr(w2, "events"), [])
+    assert_eq(obj_arr(w2, "working"), [])
+  })
+}
+
+///|
+async test "ask then tell" {
+  with_crew(env => {
+    let (code, _, err) = env.run([
+      "start", "--crew", "login page", "--name", "designer", "--task", "Choose output format",
+    ])
+    assert_eq((code, err), (0, ""))
+
+    let (code, out, err) = env.run([
+      "ask", "designer", "--question", "JSON or YAML?",
+    ])
+    assert_eq((code, err), (0, ""))
+    let ask_obj = parse_obj(out)
+    assert_eq(obj_str(ask_obj, "state"), "asking")
+    assert_eq(obj_str(ask_obj, "result"), "JSON or YAML?")
+
+    let (code, out, err) = env.run(["wait"])
+    assert_eq((code, err), (0, ""))
+    let events = obj_arr(parse_obj(out), "events")
+    assert_eq(events.length(), 1)
+    let ev = as_obj(events[0])
+    assert_eq(obj_str(ev, "state"), "asking")
+    assert_eq(obj_str(ev, "result"), "JSON or YAML?")
+
+    let (code, out, err) = env.run(["tell", "designer", "--text", "Use JSON."])
+    assert_eq((code, err), (0, ""))
+    let tell_obj = parse_obj(out)
+    assert_eq(obj_str(tell_obj, "state"), "working")
+    assert_eq(tell_obj.get("result"), Some(Json::null()))
+
+    let sent = env.sent("block:1")
+    assert_true(sent.contains("Use JSON."), msg=sent)
+    assert_true(env.keys("block:1").contains("enter"), msg=env.keys("block:1"))
+
+    // Next report after tell is surfaced again.
+    let (code, _, err) = env.run(["done", "designer", "--result", "used JSON"])
+    assert_eq((code, err), (0, ""))
+    let (code, out, err) = env.run(["wait"])
+    assert_eq((code, err), (0, ""))
+    let events2 = obj_arr(parse_obj(out), "events")
+    assert_eq(events2.length(), 1)
+    assert_eq(obj_str(as_obj(events2[0]), "result"), "used JSON")
+  })
+}
+
+///|
+async test "wait answers a trust dialog by keys" {
+  with_crew(env => {
+    let (code, _, err) = env.run([
+      "start", "--crew", "login page", "--name", "trusty", "--task", "Check trust",
+      "--engine", "claude",
+    ])
+    assert_eq((code, err), (0, ""))
+
+    let claude_trust =
+      #| Trust this folder?
+      #|
+      #| /private/tmp/x
+      #|
+      #| Files here can run code without asking. Learn more
+      #|
+      #| ❯ No, exit
+      #|   Yes, I trust this folder
+      #|
+      #| enter to confirm · esc to cancel
+    env.set_status("block:1", "idle")
+    env.set_screen("block:1", claude_trust)
+
+    let mut wait_res : (Int32, String, String) = (-1, "", "")
+    @async.with_task_group(group => {
+      let waiter = group.spawn(() => env.run(["wait", "--timeout", "10"]))
+      group.spawn_bg(() => {
+        for _ in 0..<100 {
+          if env.keys("block:1").contains("down\nenter\n") {
+            env.set_screen("block:1", "Working...\n")
+            env.set_status("block:1", "working")
+            let _ = env.run(["done", "1", "--result", "trusted"])
+            return
+          }
+          @async.sleep(50)
+        }
+      })
+      wait_res = waiter.wait()
+    })
+
+    let (code, out, err) = wait_res
+    assert_eq((code, err), (0, ""))
+    let events = obj_arr(parse_obj(out), "events")
+    assert_eq(events.length(), 1)
+    assert_eq(obj_str(as_obj(events[0]), "state"), "done")
+    assert_eq(obj_str(as_obj(events[0]), "result"), "trusted")
+    let keys = env.keys("block:1")
+    assert_true(keys.has_prefix("down\nenter\n"), msg=keys)
+    let calls = env.calls()
+    assert_true(calls.contains("rex send-key -b block:1 down"), msg=calls)
+    assert_true(calls.contains("rex send-key -b block:1 enter"), msg=calls)
+  })
+}
+
+///|
+async test "wait nudges a pane that is idle with no report, then says silent" {
+  with_crew(env => {
+    let (code, _, err) = env.run([
+      "start", "--crew", "login page", "--name", "quiet", "--task", "Finish quietly",
+    ])
+    assert_eq((code, err), (0, ""))
+
+    env.set_status("block:1", "idle")
+    env.set_screen("block:1", "Ready.\n")
+
+    let (code, out, err) = env.run(["wait", "--timeout", "20"])
+    assert_eq((code, err), (0, ""))
+    let obj = parse_obj(out)
+    assert_eq(obj_bool(obj, "timed_out"), false)
+    let events = obj_arr(obj, "events")
+    assert_eq(events.length(), 1)
+    let ev = as_obj(events[0])
+    assert_eq(obj_str(ev, "worker"), "1")
+    assert_eq(obj_str(ev, "state"), "silent")
+    let sent = env.sent("block:1")
+    assert_true(sent.contains("You stopped without a report"), msg=sent)
+    assert_true(env.calls().contains("rex send -b block:1"), msg=env.calls())
+  })
+}
+
+///|
+async test "wait restarts a limited worker on the next pick" {
+  with_crew(env => {
+    env.set_picks("codex codex-1\nagy agy-1\n")
+    let (code, out, err) = env.run([
+      "start", "--crew", "login page", "--name", "mover", "--task", "Big refactor",
+    ])
+    assert_eq((code, err), (0, ""))
+    let started = parse_obj(out)
+    assert_eq(obj_str(started, "engine"), "codex")
+    assert_eq(obj_str(started, "account"), "codex-1")
+    assert_eq(obj_str(started, "block"), "block:1")
+
+    env.set_status("block:1", "idle")
+    env.set_screen(
+      "block:1", "Error: You've hit your usage limit. Try again later.\n",
+    )
+
+    let mut wait_res : (Int32, String, String) = (-1, "", "")
+    @async.with_task_group(group => {
+      let waiter = group.spawn(() => env.run(["wait", "--timeout", "10"]))
+      group.spawn_bg(() => {
+        for _ in 0..<100 {
+          if !env.block_exists("block:1") && env.block_exists("block:2") {
+            let _ = env.run(["done", "1", "--result", "finished on agy"])
+            return
+          }
+          @async.sleep(50)
+        }
+      })
+      wait_res = waiter.wait()
+    })
+
+    let (code, out, err) = wait_res
+    assert_eq((code, err), (0, ""))
+    let events = obj_arr(parse_obj(out), "events")
+    assert_eq(events.length(), 1)
+    let ev = as_obj(events[0])
+    assert_eq(obj_str(ev, "worker"), "1")
+    assert_eq(obj_str(ev, "engine"), "agy")
+    assert_eq(obj_str(ev, "account"), "agy-1")
+    assert_eq(obj_str(ev, "block"), "block:2")
+    assert_eq(obj_str(ev, "state"), "done")
+    assert_eq(obj_str(ev, "result"), "finished on agy")
+    assert_false(env.block_exists("block:1"))
+    let calls = env.calls()
+    assert_true(calls.contains("stablehand limit codex-1"), msg=calls)
+    assert_true(
+      calls.contains("stablehand run --account agy-1 -- agy"),
+      msg=calls,
+    )
+  })
+}
+
+///|
+async test "two starts at once share their crew's one tab" {
+  with_crew(env => {
+    let mut r1 : (Int32, String, String) = (-1, "", "")
+    let mut r2 : (Int32, String, String) = (-1, "", "")
+    @async.with_task_group(group => {
+      let t1 = group.spawn(() => {
+        env.run([
+          "start", "--crew", "login page", "--name", "left", "--task", "Work left",
+          "--file", "a",
+        ])
+      })
+      let t2 = group.spawn(() => {
+        env.run([
+          "start", "--crew", "login page", "--name", "right", "--task", "Work right",
+          "--file", "b",
+        ])
+      })
+      r1 = t1.wait()
+      r2 = t2.wait()
+    })
+    assert_eq((r1.0, r1.2), (0, ""), msg=r1.1)
+    assert_eq((r2.0, r2.2), (0, ""), msg=r2.1)
+    let b1 = obj_str(parse_obj(r1.1), "block")
+    let b2 = obj_str(parse_obj(r2.1), "block")
+    assert_not_eq(b1, b2)
+
+    let mut windows = 0
+    let mut splits = 0
+    for line in env.calls().split("\n") {
+      if line.has_prefix("rex window new ") {
+        windows += 1
+      } else if line.has_prefix("rex split ") {
+        splits += 1
+      }
+    }
+    assert_eq(windows, 1)
+    assert_eq(splits, 1)
+  })
+}
+
+///|
+async test "stop --all closes panes" {
+  with_crew(env => {
+    let (c1, _, e1) = env.run([
+      "start", "--crew", "login page", "--name", "one", "--task", "Task one",
+    ])
+    let (c2, _, e2) = env.run([
+      "start", "--crew", "login page", "--name", "two", "--task", "Task two",
+    ])
+    assert_eq((c1, e1), (0, ""))
+    assert_eq((c2, e2), (0, ""))
+    assert_true(env.block_exists("block:1"))
+    assert_true(env.block_exists("block:2"))
+
+    let (code, out, err) = env.run(["stop", "--all"])
+    assert_eq((code, err), (0, ""))
+    let stopped = obj_arr(parse_obj(out), "stopped")
+    assert_eq(stopped, [Json::string("1"), Json::string("2")])
+    assert_false(env.block_exists("block:1"))
+    assert_false(env.block_exists("block:2"))
+    let calls = env.calls()
+    assert_true(calls.contains("rex block close block:1"), msg=calls)
+    assert_true(calls.contains("rex block close block:2"), msg=calls)
+
+    let (code, out, err) = env.run(["list"])
+    assert_eq((code, err), (0, ""))
+    assert_eq(obj_arr(parse_obj(out), "workers"), [])
+  })
+}
+
+///|
+async test "overlapping --file warns" {
+  with_crew(env => {
+    let (c1, out1, e1) = env.run([
+      "start", "--crew", "login page", "--name", "first", "--task", "Edit api", "--file",
+      "src/api",
+    ])
+    assert_eq((c1, e1), (0, ""))
+    assert_eq(obj_arr(parse_obj(out1), "warnings"), [])
+
+    let (c2, out2, e2) = env.run([
+      "start", "--crew", "login page", "--name", "second", "--task", "Edit handler",
+      "--file", "src/api/handler.mbt",
+    ])
+    assert_eq((c2, e2), (0, ""))
+    let warnings = obj_arr(parse_obj(out2), "warnings")
+    assert_eq(warnings.length(), 1)
+    let w = warnings[0].stringify()
+    assert_true(w.contains("src/api/handler.mbt"), msg=w)
+    assert_true(w.contains("first"), msg=w)
+
+    let (c3, out3, e3) = env.run([
+      "start", "--crew", "login page", "--name", "third", "--task", "Edit docs",
+      "--file", "docs/notes.md",
+    ])
+    assert_eq((c3, e3), (0, ""))
+    assert_eq(obj_arr(parse_obj(out3), "warnings"), [])
+  })
+}
+
+///|
+async test "no_worker refusal" {
+  with_crew(env => {
+    let (code, out, err) = env.run(["show", "ghost"])
+    assert_eq((code, err), (40, ""))
+    let answer : @core.Answer = @json.from_json(@json.parse(out))
+    guard answer is Refused(faults~, ..) && faults.length() == 1 else {
+      fail("not one fault: \{out}")
+    }
+    assert_eq(faults[0].code, NoWorker)
+
+    let (code, out, err) = env.run(["tell", "999", "--text", "hello"])
+    assert_eq((code, err), (40, ""))
+    let answer : @core.Answer = @json.from_json(@json.parse(out))
+    guard answer is Refused(faults~, ..) && faults.length() == 1 else {
+      fail("not one fault: \{out}")
+    }
+    assert_eq(faults[0].code, NoWorker)
+  })
+}

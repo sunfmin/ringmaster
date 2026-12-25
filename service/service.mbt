@@ -1,0 +1,170 @@
+///|
+/// Answers every command: the one function the binary carries a `Request` to.
+/// It opens the store at `db` on this machine, migrating it, answers the
+/// request from it, Rex and stablehand, and holds nothing after.
+pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
+  try {
+    let store = open(db)
+    defer store.close()
+    let crew = { store, db, director: director(), }
+    match request {
+      Doctor => Doctor(findings=FixedArray::from_array(doctor()))
+      Changes(since~) => {
+        let (changes, cursor) = store.changes(since)
+        Changes(
+          changes=FixedArray::from_array(
+            changes.map(change => change.stringify()),
+          ),
+          cursor~,
+        )
+      }
+      Db(Export) => Exported(store=store.dump().stringify())
+      Start(crew=title, name~, task~, task_file~, engine~, model~, file~, dir~) =>
+        crew.start(
+          crew=title,
+          name~,
+          task=text(task, task_file, "--task", "--task-file"),
+          engine~,
+          model~,
+          files=file,
+          dir~,
+        )
+      Wait(worker~, all~, timeout~) => crew.wait(worker, all~, timeout~)
+      Tell(worker~, text=words, text_file~) =>
+        crew.tell(worker, text(words, text_file, "--text", "--text-file"))
+      List => {
+        let workers = crew.mine().filter(w => w.state != "stopped")
+        crew.tend_all(workers)
+        let workers = workers.map(w => crew.get(w.id).json())
+        said({ "workers": Json::array(workers) })
+      }
+      Show(worker~) => {
+        let worker = crew.find(worker)
+        crew.tend(worker)
+        let worker = crew.get(worker.id)
+        let json = worker.fields()
+        json["task"] = Json::string(worker.task)
+        json["screen"] = Json::string(@crew.tail(screen(worker.block), 40))
+        said(Json::object(json))
+      }
+      Stop(worker~, all~) => crew.stop(worker, all~)
+      Done(worker~, result~, result_file~) =>
+        crew.report(
+          worker,
+          "done",
+          text(result, result_file, "--result", "--result-file"),
+        )
+      Ask(worker~, question~, question_file~) =>
+        crew.report(
+          worker,
+          "asking",
+          text(question, question_file, "--question", "--question-file"),
+        )
+    }
+  } catch {
+    error => refused(error, db)
+  }
+}
+
+///|
+/// Opens the store at `db`. SQLite answers busy at once, whatever the busy
+/// timeout, when several processes first turn a new store to WAL, as workers
+/// started in parallel do: tried again for 5 s.
+async fn open(db : String) -> @db.Store {
+  for tries = 0; ; tries = tries + 1 {
+    return @db.open(db, migrations=@core.migrations) catch {
+      @db.Failed(why) if tries < 100 &&
+        (why.contains("BUSY") || why.contains("locked")) => {
+        @async.sleep(50)
+        continue
+      }
+      error => raise error
+    }
+  }
+}
+
+///|
+/// Why a command of the crew refused.
+priv suberror Refuse {
+  Refuse(@core.Refusal, message~ : String, fix~ : String)
+}
+
+///|
+/// The answer refusing for `error`, the store at `db`.
+fn refused(error : Error, db : String) -> @core.Answer {
+  match error {
+    Refuse(code, message~, fix~) => @core.Answer::refuse(code, message, fix)
+    @db.Newer(version~, known~) =>
+      @core.Answer::refuse(
+        StoreNewer,
+        "the store `\{db}` is at version \{version}; this `\{@core.binary}` knows up to \{known}",
+        "upgrade `\{@core.binary}`: an older one never writes it",
+      )
+    @db.Expired(since~) =>
+      @core.Answer::refuse(
+        CursorExpired,
+        "the changes after the cursor `\{since}` are no longer kept",
+        "read the store whole again, then follow on from the cursor it answers",
+      )
+    @db.NotACursor(since) =>
+      @core.Answer::usage(
+        "`\{since}` is not a cursor `\{@core.binary}` handed out",
+      )
+    @db.Failed(why) =>
+      @core.Answer::refuse(
+        BadStore,
+        "the store `\{db}` cannot be opened, read or written: \{why}",
+        "check its directory is writable, or point `--db` at another file",
+      )
+    error =>
+      @core.Answer::refuse(
+        BadStore,
+        "the store `\{db}` cannot be read or written: \{error}",
+        "check its directory is writable, or point `--db` at another file",
+      )
+  }
+}
+
+///|
+/// The answer that is `json`.
+fn said(json : Json) -> @core.Answer {
+  Crew(json=json.stringify())
+}
+
+///|
+/// A text given as itself or as a file (`-` for stdin), named `flag` and
+/// `file_flag`: exactly one of them, and not empty.
+async fn text(
+  words : String?,
+  file : String?,
+  flag : String,
+  file_flag : String,
+) -> String {
+  let text = match (words, file) {
+    (Some(words), None) => words
+    (None, Some("-")) => @utf8.decode_lossy(@stdio.stdin.read_all())
+    (None, Some(path)) =>
+      @fs.read_text(path) catch {
+        error =>
+          raise Refuse(
+            Usage,
+            message="`\{file_flag} \{path}` cannot be read: \{error}",
+            fix="give a file that is there, or `-` for stdin",
+          )
+      }
+    _ =>
+      raise Refuse(
+        Usage,
+        message="give one of `\{flag}` and `\{file_flag}`",
+        fix="use `\{file_flag} -` with a quoted heredoc for a long text",
+      )
+  }
+  if text.trim().is_empty() {
+    raise Refuse(
+      Usage,
+      message="the text is empty",
+      fix="say it with `\{flag}` or `\{file_flag}`",
+    )
+  }
+  text.trim().to_owned()
+}

@@ -1,0 +1,19 @@
+// The effect package: `handle` reads the world, asks the core and the crew
+// what to do, and does it.
+// The store's driver is native only.
+supported_targets = "+native"
+
+import {
+  "moonbitstack/moondb",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "ringmaster/core",
+  "ringmaster/crew",
+  "ringmaster/db",
+}

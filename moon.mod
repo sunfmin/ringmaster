@@ -1,0 +1,14 @@
+name = "ringmaster"
+
+version = "0.1.0"
+
+readme = "README.md"
+
+preferred_target = "native"
+
+description = "Directs Codex, agy and Claude Code workers side by side in Rex panes"
+
+import {
+  "moonbitstack/moonsqlite@0.4.3",
+  "moonbitstack/moondb@0.3.3",
+}

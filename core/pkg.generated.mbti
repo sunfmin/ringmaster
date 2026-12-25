@@ -1,0 +1,99 @@
+// Generated file, DON'T EDIT IT
+package "ringmaster/core"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "ringmaster/help",
+}
+
+// Values
+pub let binary : String
+
+pub let migrations : Array[String]
+
+pub fn[T : @json.FromJson] optional_from(@json.Json?, @json.DecodeContext) -> T? raise @json.JsonDecodeError
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Answer {
+  Doctor(findings~ : FixedArray[Finding])
+  Changes(changes~ : FixedArray[String], cursor~ : String)
+  Exported(store~ : String)
+  Crew(json~ : String)
+  TimedOut(json~ : String)
+  Refused(error~ : String, faults~ : FixedArray[Fault])
+}
+pub fn Answer::exit_code(Self) -> ExitCode
+pub fn Answer::refuse(Refusal, String, String) -> Self
+pub fn Answer::usage(String, command? : String) -> Self
+pub impl @json.FromJson for Answer
+pub impl @json.ToJson for Answer
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DbVerb {
+  Export
+}
+
+#derive(Eq, @debug.Debug)
+pub struct ExitCode {
+  code : Int32
+}
+pub fn ExitCode::get(Self) -> Int32
+pub fn ExitCode::new(Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Fault {
+  code : Refusal
+  message : String
+  fix : String
+}
+pub impl @json.FromJson for Fault
+pub impl @json.ToJson for Fault
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Finding {
+  finding : String
+  fix : String
+}
+pub impl @json.FromJson for Finding
+pub impl @json.ToJson for Finding
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Refusal {
+  Usage
+  BadStore
+  StoreNewer
+  CursorExpired
+  NoWorker
+  NoRex
+  NoEngine
+}
+pub fn Refusal::all() -> Array[Self]
+pub fn Refusal::exit_code(Self) -> ExitCode
+pub impl @json.FromJson for Refusal
+pub impl @json.ToJson for Refusal
+pub impl @help.Table for Refusal
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Request {
+  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : String?, model~ : String?, file~ : Array[String], dir~ : String?)
+  Wait(worker~ : Array[String], all~ : Bool, timeout~ : Int32?)
+  Tell(worker~ : String, text~ : String?, text_file~ : String?)
+  List
+  Show(worker~ : String)
+  Stop(worker~ : Array[String], all~ : Bool)
+  Done(worker~ : String, result~ : String?, result_file~ : String?)
+  Ask(worker~ : String, question~ : String?, question_file~ : String?)
+  Doctor
+  Changes(since~ : String?)
+  Db(DbVerb)
+}
+pub impl @json.FromJson for Request
+pub impl @json.ToJson for Request
+
+// Type aliases
+
+// Traits

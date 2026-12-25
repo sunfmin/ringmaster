@@ -1,0 +1,48 @@
+// Generated file, DON'T EDIT IT
+package "ringmaster/crew"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn dialog(String) -> Dialog?
+
+pub fn limited(String) -> Bool
+
+pub fn overlap(Array[String], Array[String]) -> Array[String]
+
+pub fn pasted(String) -> String
+
+pub fn place(Array[(String, Int32, Int32)]) -> (String, String)?
+
+pub fn say(@json.Json) -> String
+
+pub fn status(@json.Json) -> String?
+
+pub fn tail(String, Int32) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Dialog {
+  name : String
+  keys : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Engine {
+  Codex
+  Agy
+  Claude
+}
+pub fn Engine::account_kind(Self) -> String
+pub fn Engine::argv(Self, model~ : String?, prompt~ : String) -> Array[String]
+pub fn Engine::name(Self) -> String
+pub fn Engine::parse(String) -> Self?
+
+// Type aliases
+
+// Traits

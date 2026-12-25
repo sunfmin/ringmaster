@@ -1,0 +1,35 @@
+# ringmaster
+
+`ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in panes of a Rex tab named for the work, all editing one directory in parallel for speed.
+
+## Worked example
+
+Start two workers on disjoint files in the current workspace, wait for news, answer a question, and close the panes when done:
+
+```sh
+# Launch two workers in one Rex tab, named for the work
+ringmaster start --crew 'TOML config' --name parser --task "Add TOML parser" --file parser/
+ringmaster start --crew 'TOML config' --name cli    --task "Wire flags"      --file cli/
+
+# Block until either worker finishes, asks a question, or needs attention
+ringmaster wait
+
+# Reply to a worker that called `ringmaster ask`
+ringmaster tell parser --text "Yes, reject duplicate keys."
+
+# Wait until every remaining worker finishes, then close all panes
+ringmaster wait --all
+ringmaster stop --all
+```
+
+Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
+
+## Use
+
+`ringmaster --help` is the manual, and its only copy: it lists every command, and `ringmaster <command> --help` says what one reads, writes, and answers. Every command answers in plain words (`--json` for a program); `ringmaster doctor` checks whether this machine can run it.
+
+See [GLOSSARY.md](GLOSSARY.md) for terms, and [the skill](skills/ringmaster/SKILL.md) for how an agent is routed to the manual.
+
+## Develop
+
+`./gate.sh` is the definition of "may land": the same for a person and for factorium. How the tool is built is `tide-cli help all`.

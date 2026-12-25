@@ -1,0 +1,184 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use File::Path qw(make_path);
+
+my $dir = $ENV{STANDIN_DIR};
+if (!defined $dir || $dir eq '') {
+  print STDERR "stablehand standin: STANDIN_DIR is not set\n";
+  exit 1;
+}
+make_path($dir) unless -d $dir;
+
+sub json_escape {
+  my ($s) = @_;
+  $s =~ s/\\/\\\\/g;
+  $s =~ s/"/\\"/g;
+  $s =~ s/\r/\\r/g;
+  $s =~ s/\n/\\n/g;
+  $s =~ s/\t/\\t/g;
+  return $s;
+}
+
+sub line_escape {
+  my ($s) = @_;
+  $s =~ s/\\/\\\\/g;
+  $s =~ s/\r/\\r/g;
+  $s =~ s/\n/\\n/g;
+  $s =~ s/\t/\\t/g;
+  return $s;
+}
+
+sub read_file_str {
+  my ($path) = @_;
+  open(my $fh, '<', $path) or return undef;
+  local $/;
+  my $data = <$fh>;
+  close($fh);
+  return defined $data ? $data : '';
+}
+
+sub append_file_str {
+  my ($path, $content) = @_;
+  open(my $fh, '>>', $path) or die "cannot append $path: $!";
+  print $fh $content;
+  close($fh);
+}
+
+sub with_lock {
+  my ($code) = @_;
+  open(my $lfh, '>>', "$dir/.lock") or die "cannot open lock: $!";
+  flock($lfh, LOCK_EX) or die "cannot lock: $!";
+  my @res = $code->();
+  flock($lfh, LOCK_UN);
+  close($lfh);
+  return wantarray ? @res : $res[0];
+}
+
+sub log_call {
+  my $line = join(' ', 'stablehand', map { line_escape($_) } @ARGV);
+  append_file_str("$dir/calls", "$line\n");
+}
+
+sub norm_engine {
+  my ($e) = @_;
+  return '' unless defined $e;
+  return 'claude-code' if $e eq 'claude' || $e eq 'claude-code';
+  return $e;
+}
+
+my @args = @ARGV;
+my $cmd = shift @args // '';
+
+if ($cmd eq '--version' || $cmd eq 'version') {
+  with_lock(sub { log_call(); });
+  print "stablehand 0.0.0-standin\n";
+  exit 0;
+}
+
+if ($cmd eq 'order') {
+  with_lock(sub { log_call(); });
+  print qq({"order":["codex","agy","claude-code"]}\n);
+  exit 0;
+}
+
+if ($cmd eq 'pick') {
+  my $want_engine;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '--engine' || $a eq '-e') {
+      $want_engine = shift @args;
+    } elsif ($a =~ /^(?:--engine|-e)=(.+)$/) {
+      $want_engine = $1;
+    }
+  }
+  my $out = with_lock(sub {
+    log_call();
+    my %limited;
+    my $lim_raw = read_file_str("$dir/limited");
+    if (defined $lim_raw) {
+      for my $line (split /\r?\n/, $lim_raw) {
+        $line =~ s/^\s+|\s+$//g;
+        $limited{$line} = 1 if $line ne '';
+      }
+    }
+
+    my @pool;
+    if (-f "$dir/picks") {
+      my $raw = read_file_str("$dir/picks") // '';
+      for my $line (split /\r?\n/, $raw) {
+        $line =~ s/^\s+|\s+$//g;
+        next if $line eq '' || $line =~ /^#/;
+        if ($line =~ /^\{/) {
+          my ($eng) = $line =~ /"engine"\s*:\s*"([^"]*)"/;
+          my ($acc) = $line =~ /"account"\s*:\s*"([^"]*)"/;
+          push @pool, { raw => $line, engine => $eng // '', account => $acc // '' };
+        } else {
+          my ($eng, $acc, $model) = split /\s+/, $line, 3;
+          next unless defined $eng && defined $acc;
+          push @pool, { engine => $eng, account => $acc, model => $model };
+        }
+      }
+    } else {
+      @pool = (
+        { engine => 'codex',       account => 'codex-1',  model => undef },
+        { engine => 'codex',       account => 'codex-2',  model => undef },
+        { engine => 'agy',         account => 'agy-1',    model => undef },
+        { engine => 'claude-code', account => 'claude-1', model => undef },
+      );
+    }
+
+    my $want_norm = defined($want_engine) ? norm_engine($want_engine) : undef;
+    for my $item (@pool) {
+      next if $item->{account} ne '' && $limited{$item->{account}};
+      if (defined $want_norm && norm_engine($item->{engine}) ne $want_norm) {
+        next;
+      }
+      if (defined $item->{raw}) {
+        return $item->{raw} . "\n";
+      }
+      my $eng = json_escape($item->{engine});
+      my $acc = json_escape($item->{account});
+      my $mod = defined($item->{model}) && $item->{model} ne '' && $item->{model} ne 'null'
+        ? '"' . json_escape($item->{model}) . '"'
+        : 'null';
+      return qq({"engine":"$eng","model":$mod,"account":"$acc","why":[]}\n);
+    }
+    return qq({"none":true,"until":null,"why":[]}\n);
+  });
+  print $out;
+  exit 0;
+}
+
+if ($cmd eq 'limit') {
+  my $account;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '--account' || $a eq '-a') {
+      $account = shift @args;
+    } elsif ($a =~ /^(?:--account|-a)=(.+)$/) {
+      $account = $1;
+    } elsif ($a !~ /^-/ && !defined $account) {
+      $account = $a;
+    }
+  }
+  with_lock(sub {
+    log_call();
+    if (defined $account && $account ne '') {
+      append_file_str("$dir/limited", "$account\n");
+    }
+  });
+  my $acc = json_escape($account // '');
+  print qq({"account":"$acc","limited":true}\n);
+  exit 0;
+}
+
+if ($cmd eq 'run') {
+  with_lock(sub { log_call(); });
+  exit 0;
+}
+
+with_lock(sub { log_call(); });
+print STDERR "stablehand standin: unknown command '$cmd'\n";
+exit 1;

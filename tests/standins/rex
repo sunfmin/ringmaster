@@ -1,0 +1,399 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use File::Path qw(make_path);
+
+my $dir = $ENV{STANDIN_DIR};
+if (!defined $dir || $dir eq '') {
+  print STDERR "rex standin: STANDIN_DIR is not set\n";
+  exit 1;
+}
+make_path($dir) unless -d $dir;
+
+sub json_escape {
+  my ($s) = @_;
+  $s =~ s/\\/\\\\/g;
+  $s =~ s/"/\\"/g;
+  $s =~ s/\r/\\r/g;
+  $s =~ s/\n/\\n/g;
+  $s =~ s/\t/\\t/g;
+  return $s;
+}
+
+sub line_escape {
+  my ($s) = @_;
+  $s =~ s/\\/\\\\/g;
+  $s =~ s/\r/\\r/g;
+  $s =~ s/\n/\\n/g;
+  $s =~ s/\t/\\t/g;
+  return $s;
+}
+
+sub read_file_str {
+  my ($path) = @_;
+  open(my $fh, '<', $path) or return undef;
+  local $/;
+  my $data = <$fh>;
+  close($fh);
+  return defined $data ? $data : '';
+}
+
+sub write_file_str {
+  my ($path, $content) = @_;
+  open(my $fh, '>', $path) or die "cannot write $path: $!";
+  print $fh $content;
+  close($fh);
+}
+
+sub append_file_str {
+  my ($path, $content) = @_;
+  open(my $fh, '>>', $path) or die "cannot append $path: $!";
+  print $fh $content;
+  close($fh);
+}
+
+sub with_lock {
+  my ($code) = @_;
+  open(my $lfh, '>>', "$dir/.lock") or die "cannot open lock: $!";
+  flock($lfh, LOCK_EX) or die "cannot lock: $!";
+  my @res = $code->();
+  flock($lfh, LOCK_UN);
+  close($lfh);
+  return wantarray ? @res : $res[0];
+}
+
+sub next_id {
+  my ($counter_file) = @_;
+  my $cur = read_file_str($counter_file);
+  my $n = (defined $cur && $cur =~ /(\d+)/) ? $1 + 1 : 1;
+  write_file_str($counter_file, "$n\n");
+  return $n;
+}
+
+sub detect_app {
+  my (@cmd) = @_;
+  for my $a (@cmd) {
+    return 'codex'  if $a eq 'codex';
+    return 'agy'    if $a eq 'agy';
+    return 'claude' if $a eq 'claude' || $a eq 'claude-code';
+  }
+  return 'codex';
+}
+
+sub init_block {
+  my ($block, $app) = @_;
+  write_file_str("$dir/$block.status", "working\n");
+  write_file_str("$dir/$block.screen", "");
+  write_file_str("$dir/$block.size",   "120 40\n");
+  write_file_str("$dir/$block.app",    "$app\n");
+}
+
+sub log_call {
+  my ($extra) = @_;
+  my $line = join(' ', 'rex', map { line_escape($_) } @ARGV);
+  $line .= " << " . line_escape($extra) if defined $extra;
+  append_file_str("$dir/calls", "$line\n");
+}
+
+sub block_exists {
+  my ($block) = @_;
+  return defined($block) && $block ne '' && -f "$dir/$block.status";
+}
+
+# As Rex does, a pane named by nothing is the one REX_BLOCK names: the
+# caller's own.
+my $own = $ENV{REX_BLOCK} // '';
+if ($own ne '') {
+  with_lock(sub { init_block($own, 'director') unless -f "$dir/$own.status" });
+  for my $i (1 .. $#ARGV) {
+    last if $ARGV[$i - 1] eq '--';
+    $ARGV[$i] = $own if $ARGV[$i] eq '' && $ARGV[$i - 1] =~ /^(?:-b|--block|close)$/;
+  }
+}
+
+if (-f "$dir/rex.fail") {
+  my $msg = read_file_str("$dir/rex.fail");
+  $msg = "rex failed\n" if !defined $msg || $msg eq '';
+  with_lock(sub { log_call(); });
+  print STDERR $msg;
+  exit 1;
+}
+
+my @args = @ARGV;
+my $cmd = shift @args // '';
+
+if ($cmd eq '--version' || $cmd eq 'version') {
+  with_lock(sub { log_call(); });
+  print "rex 0.0.0-standin\n";
+  exit 0;
+}
+
+if ($cmd eq 'whoami') {
+  with_lock(sub { log_call(); });
+  my $b = json_escape($ENV{REX_BLOCK} // 'block:0');
+  print qq({"block_id":"$b"}\n);
+  exit 0;
+}
+
+if ($cmd eq 'window') {
+  my $sub = shift @args // '';
+  if ($sub ne 'new') {
+    with_lock(sub { log_call(); });
+    print STDERR "rex standin: unknown window subcommand '$sub'\n";
+    exit 1;
+  }
+  my @cmd_argv;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '--') {
+      @cmd_argv = @args;
+      last;
+    } elsif ($a eq '-s' || $a eq '--source' || $a eq '-c' || $a eq '--cwd' || $a eq '--label' || $a eq '--shell') {
+      shift @args;
+    } elsif ($a eq '--focus') {
+      shift @args if @args && ($args[0] eq 'true' || $args[0] eq 'false');
+    }
+  }
+  my $app = detect_app(@cmd_argv);
+  my ($wid, $bid) = with_lock(sub {
+    log_call();
+    my $w = next_id("$dir/.next_window");
+    my $b = next_id("$dir/.next_block");
+    my $block = "block:$b";
+    init_block($block, $app);
+    return ("window:$w", $block);
+  });
+  print qq({"window_id":"$wid","block_ids":["$bid"],"revision":1}\n);
+  exit 0;
+}
+
+if ($cmd eq 'split') {
+  my $target;
+  my @cmd_argv;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '--') {
+      @cmd_argv = @args;
+      last;
+    } elsif ($a eq '-b' || $a eq '--block') {
+      $target = shift @args;
+    } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+      $target = $1;
+    } elsif ($a eq '--split' || $a eq '-c' || $a eq '--cwd' || $a eq '--label' || $a eq '--shell') {
+      shift @args;
+    } elsif ($a eq '--focus') {
+      shift @args if @args && ($args[0] eq 'true' || $args[0] eq 'false');
+    }
+  }
+  my $app = detect_app(@cmd_argv);
+  my ($ok, $bid) = with_lock(sub {
+    log_call();
+    if (!block_exists($target)) {
+      return (0, undef);
+    }
+    my $b = next_id("$dir/.next_block");
+    my $block = "block:$b";
+    init_block($block, $app);
+    return (1, $block);
+  });
+  if (!$ok) {
+    print STDERR "not found: " . ($target // '') . "\n";
+    exit 3;
+  }
+  print qq({"block_ids":["$bid"]}\n);
+  exit 0;
+}
+
+if ($cmd eq 'block') {
+  my $sub = shift @args // '';
+  if ($sub eq 'close') {
+    my $block;
+    while (@args) {
+      my $a = shift @args;
+      if ($a eq '-b' || $a eq '--block') {
+        $block = shift @args;
+      } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+        $block = $1;
+      } elsif ($a !~ /^-/) {
+        $block = $a;
+      }
+    }
+    my $ok = with_lock(sub {
+      log_call();
+      return 0 unless block_exists($block);
+      unlink "$dir/$block.status", "$dir/$block.screen", "$dir/$block.size", "$dir/$block.app";
+      return 1;
+    });
+    if (!$ok) {
+      print STDERR "not found: " . ($block // '') . "\n";
+      exit 3;
+    }
+    exit 0;
+  }
+
+  if ($sub eq 'call') {
+    my ($block, $method);
+    while (@args) {
+      my $a = shift @args;
+      if ($a eq '-b' || $a eq '--block') {
+        $block = shift @args;
+      } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+        $block = $1;
+      } elsif ($a !~ /^-/) {
+        $method = $a;
+      }
+    }
+    my ($ok, $out, $err, $code) = with_lock(sub {
+      log_call();
+      if (!block_exists($block)) {
+        return (0, '', "not found: " . ($block // '') . "\n", 3);
+      }
+      if (($method // '') eq 'program_status') {
+        my $st = read_file_str("$dir/$block.status");
+        $st =~ s/^\s+|\s+$//g;
+        if ($st =~ /^\{/) {
+          return (1, "$st\n", '', 0);
+        } elsif ($st eq '') {
+          return (1, qq({"records":[]}\n), '', 0);
+        } else {
+          my $app = read_file_str("$dir/$block.app");
+          $app = 'codex' unless defined $app;
+          $app =~ s/^\s+|\s+$//g;
+          $app = 'codex' if $app eq '';
+          my $es = json_escape($st);
+          my $ea = json_escape($app);
+          return (1, qq({"records":[{"state":"$es","app":"$ea"}]}\n), '', 0);
+        }
+      } elsif (($method // '') eq 'size') {
+        my $sz = read_file_str("$dir/$block.size");
+        $sz = "120 40" unless defined $sz;
+        $sz =~ s/^\s+|\s+$//g;
+        if ($sz =~ /^\{/) {
+          return (1, "$sz\n", '', 0);
+        } elsif ($sz =~ /(\d+)\s+(\d+)/) {
+          return (1, qq({"columns":$1,"rows":$2}\n), '', 0);
+        } else {
+          return (1, qq({"columns":120,"rows":40}\n), '', 0);
+        }
+      } elsif (($method // '') eq 'process') {
+        my $pr = read_file_str("$dir/$block.process");
+        if (defined $pr && $pr =~ /\S/) {
+          $pr =~ s/^\s+|\s+$//g;
+          return (1, "$pr\n", '', 0);
+        }
+        return (1, qq({"running":true,"last_exit":null}\n), '', 0);
+      } else {
+        return (0, '', "unknown method: " . ($method // '') . "\n", 1);
+      }
+    });
+    if (!$ok) {
+      print STDERR $err;
+      exit $code;
+    }
+    print $out;
+    exit 0;
+  }
+
+  with_lock(sub { log_call(); });
+  print STDERR "rex standin: unknown block subcommand '$sub'\n";
+  exit 1;
+}
+
+if ($cmd eq 'capture') {
+  my ($block, $trim);
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '-b' || $a eq '--block') {
+      $block = shift @args;
+    } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+      $block = $1;
+    } elsif ($a eq '--trim') {
+      $trim = 1;
+    } elsif ($a eq '--lines' || $a eq '-n') {
+      shift @args;
+    } elsif ($a !~ /^-/ && !defined $block) {
+      $block = $a;
+    }
+  }
+  my ($ok, $screen) = with_lock(sub {
+    log_call();
+    return (0, undef) unless block_exists($block);
+    my $s = read_file_str("$dir/$block.screen");
+    $s = '' unless defined $s;
+    if ($trim) {
+      $s =~ s/(?:\r?\n[ \t]*)*\z//;
+    }
+    return (1, $s);
+  });
+  if (!$ok) {
+    print STDERR "not found: " . ($block // '') . "\n";
+    exit 3;
+  }
+  print $screen;
+  exit 0;
+}
+
+if ($cmd eq 'send') {
+  my $block;
+  my @rest;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '-b' || $a eq '--block') {
+      $block = shift @args;
+    } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+      $block = $1;
+    } elsif ($a !~ /^-/) {
+      push @rest, $a;
+    }
+  }
+  local $/;
+  my $stdin = <STDIN>;
+  $stdin = '' unless defined $stdin;
+  if ($stdin eq '' && @rest) {
+    $stdin = join(' ', @rest);
+  }
+  my $ok = with_lock(sub {
+    log_call($stdin);
+    return 0 unless block_exists($block);
+    append_file_str("$dir/$block.sent", $stdin);
+    return 1;
+  });
+  if (!$ok) {
+    print STDERR "not found: " . ($block // '') . "\n";
+    exit 3;
+  }
+  exit 0;
+}
+
+if ($cmd eq 'send-key') {
+  my $block;
+  my @keys;
+  while (@args) {
+    my $a = shift @args;
+    if ($a eq '-b' || $a eq '--block') {
+      $block = shift @args;
+    } elsif ($a =~ /^(?:-b|--block)=(.+)$/) {
+      $block = $1;
+    } elsif ($a !~ /^-/) {
+      push @keys, $a;
+    }
+  }
+  my $ok = with_lock(sub {
+    log_call();
+    return 0 unless block_exists($block);
+    for my $k (@keys) {
+      append_file_str("$dir/$block.keys", "$k\n");
+    }
+    return 1;
+  });
+  if (!$ok) {
+    print STDERR "not found: " . ($block // '') . "\n";
+    exit 3;
+  }
+  exit 0;
+}
+
+with_lock(sub { log_call(); });
+print STDERR "rex standin: unknown command '$cmd'\n";
+exit 1;
