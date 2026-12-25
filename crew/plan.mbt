@@ -189,7 +189,7 @@ fn comes_after(plan : Array[Planned], name : String, earlier : String) -> Bool {
 }
 
 ///|
-/// A warning for each file two tasks claim that may run at the same time:
+/// A note for each file given to two tasks that may run at the same time:
 /// neither comes after the other.
 pub fn clashes(plan : Array[Planned]) -> Array[String] {
   let warnings = []
@@ -201,7 +201,7 @@ pub fn clashes(plan : Array[Planned]) -> Array[String] {
       }
       for file in overlap(one.files, other.files) {
         warnings.push(
-          "`\{file}` is both `\{one.name}`'s and `\{other.name}`'s, which may run at once",
+          "`\{file}` is both `\{one.name}`'s and `\{other.name}`'s, which may run at once: no fault, both may edit it",
         )
       }
     }

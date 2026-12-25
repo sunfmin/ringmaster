@@ -474,7 +474,7 @@ async test "stop --all closes panes" {
 }
 
 ///|
-async test "overlapping --file warns" {
+async test "two workers given one --file both start: it is noted, and each is told to share files and commit its own work" {
   with_crew(env => {
     let (c1, out1, e1) = env.run([
       "start", "--crew", "login page", "--name", "first", "--task", "Edit api", "--file",
@@ -485,14 +485,28 @@ async test "overlapping --file warns" {
 
     let (c2, out2, e2) = env.run([
       "start", "--crew", "login page", "--name", "second", "--task", "Edit handler",
-      "--file", "src/api/handler.mbt",
+      "--file", "src/api",
     ])
     assert_eq((c2, e2), (0, ""))
     let warnings = obj_arr(parse_obj(out2), "warnings")
     assert_eq(warnings.length(), 1)
     let w = warnings[0].stringify()
-    assert_true(w.contains("src/api/handler.mbt"), msg=w)
+    assert_true(
+      w.contains("`src/api` is also") && w.contains("no fault"),
+      msg=w,
+    )
     assert_true(w.contains("first"), msg=w)
+    let brief = env.opened()[1]
+    for
+      told in [
+        "MAINLY YOURS, no fence: src/api", "Any worker may edit any file its task needs",
+        "If the directory is in a git repository, commit your own work", "never delete it",
+        "Never push, switch or make a branch, stash, reset, restore, rebase or amend",
+        "the hashes of your commits",
+      ] {
+      assert_true(brief.contains(told), msg="\{told}: \{brief}")
+    }
+    assert_false(brief.contains("no commit"), msg=brief)
 
     let (c3, out3, e3) = env.run([
       "start", "--crew", "login page", "--name", "third", "--task", "Edit docs",

@@ -26,7 +26,10 @@ async test "a queued task is edited under its own id, and starts as it then stan
     let opened = env.opened()
     assert_true(opened[1].contains("Build it in Rust."), msg=opened[1])
     assert_false(opened[1].contains("Build the api."), msg=opened[1])
-    assert_true(opened[1].contains("YOUR FILES: src/api"), msg=opened[1])
+    assert_true(
+      opened[1].contains("MAINLY YOURS, no fence: src/api"),
+      msg=opened[1],
+    )
     assert_true(opened[1].contains("--model opus"), msg=opened[1])
     // One that names neither text nor files leaves both.
     env.ok(["edit", "api", "--kind", "bugfix"]) |> ignore
@@ -84,6 +87,7 @@ async test "a worker at work is told its new task, and one that takes it over ge
     env.ok(["edit", "api", "--kind", "bugfix"]) |> ignore
     let sent = env.calls()
     assert_true(sent.contains("New words"), msg=sent)
+    assert_true(sent.contains("MAINLY YOURS, no fence: "), msg=sent)
     env.ok(["stop", "--worker", "api"]) |> ignore
     env.ok(["edit", "api", "--file", "src"]) |> ignore
     assert_eq(env.opened().length(), 1)
@@ -94,7 +98,7 @@ async test "a worker at work is told its new task, and one that takes it over ge
       opened.contains("ASKED OF THE DIRECTOR: Red?\\nITS ANSWER: Blue"),
       msg=opened,
     )
-    assert_true(opened.contains("YOUR FILES: src"), msg=opened)
+    assert_true(opened.contains("MAINLY YOURS, no fence: src"), msg=opened)
     assert_false(opened.contains("Old words"), msg=opened)
   })
 }

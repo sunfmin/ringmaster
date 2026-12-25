@@ -340,17 +340,18 @@ fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
 }
 
 ///|
-/// The files that are the worker's, as it is told them.
+/// The line that tells the worker the files it is mainly responsible for.
 fn Worker::theirs(self : Worker) -> String {
-  if self.files.is_empty() {
+  let files = if self.files.is_empty() {
     "whatever the task needs"
   } else {
     self.files.join(", ")
   }
+  "MAINLY YOURS, no fence: \{files}"
 }
 
 ///|
-/// What a worker is told: its task, whose files are whose, and the rules
+/// What a worker is told: its task, who is mainly on which files, and the rules
 /// that keep a crew in one directory fast.
 fn Crew::brief(self : Crew, worker : Worker) -> String raise {
   // An edit may have come since `worker` was read.
@@ -373,7 +374,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     before
   } else {
     before +
-    "\n\nAnother AI began this task and could not finish it. Its edits are in the directory: read `git diff` of your files first, and go on from there."
+    "\n\nAnother AI began this task and could not finish it. Its edits are in the directory, some perhaps committed: read `git log` and `git diff` of your files first, and go on from there."
   }
   (
     $|you are the worker "\{worker.name}" (\{worker.id}) of a crew. The director, another AI, gave you this task and waits for your report.
@@ -381,17 +382,25 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|TASK
     $|\{worker.task}\{before}
     $|
-    $|YOUR FILES: \{worker.theirs()}
+    $|\{worker.theirs()}
     $|OTHER WORKERS, editing this same directory right now: \{others}
     $|
     $|RULES, all of them for speed
+    $|- Any worker may edit any file its task needs. Make small exact edits, and reread the lines right before each. Never overwrite, restore or reformat a whole file.
+    $|- Fit in with another's edit that meets yours; ask the director only when the two contradict.
     $|- Run only the tests of what you changed. Never the full suite, never a gate, lint-all or release build: the director runs those once at the end.
-    $|- An error in a file you did not touch is another worker's half-done edit. Do not fix it, do not wait for it: finish yours, and say so in your report.
+    $|- A build error in another's lines is a half-done edit. Do not fix it: wait a minute and try once more, then finish yours, and say so in your report.
     $|- Edit in this directory, \{worker.dir}, where all the crew does: make no worktree, clone or copy of it to work in, though the task says to.
-    $|- No git command that writes: no commit, stash, checkout, reset, branch or push. Delete nothing outside your task.
+    $|- Delete nothing outside your task.
     $|- Do not ask for confirmation. Choose the sensible option and say which you chose.
     $|
-    $|WHEN FINISHED, you must run this, with a few lines in place of the dots (what you changed, what you tested, what is left), then stop:
+    $|GIT. If the directory is in a git repository, commit your own work whenever a piece builds and its own tests pass, and at the end; no need to split commits.
+    $|- Name the files: `git add <new files>`, then `git commit -m "…" -- <files>`. Never `git add -A`, `git add .` or `commit -a`. Leave out what a build or a gate generates.
+    $|- A file that also holds another's edits is committed whole: say in the message and in your report whose edits went in, and what they still need to build.
+    $|- `index.lock` held: wait some seconds and try again, never delete it.
+    $|- Never push, switch or make a branch, stash, reset, restore, rebase or amend.
+    $|
+    $|WHEN FINISHED, you must run this, with a few lines in place of the dots (what you changed, the hashes of your commits, what you tested, what is left), then stop:
     $|\{self.line("done", worker.id)} --result-file - <<'REPORT'
     $|...
     $|REPORT

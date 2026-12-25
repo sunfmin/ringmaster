@@ -129,10 +129,10 @@ fn logged(answers : Array[Json], answer : Json) -> String {
 }
 
 ///|
-/// The `warning:` lines of an answer.
+/// The `note:` lines of an answer.
 fn warned(answer : Json) -> Array[String] {
   guard answer is { "warnings": Array(warnings), .. } else { return [] }
-  warnings.map(warning => "warning: " + string(warning))
+  warnings.map(warning => "note: " + string(warning))
 }
 
 ///|

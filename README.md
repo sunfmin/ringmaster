@@ -8,7 +8,7 @@
 
 ## Worked example
 
-Start two workers on disjoint files in the current workspace, wait for news, answer a question, and close the panes when done:
+Start two workers in the current workspace, each on a task it can finish and commit on its own, wait for news, answer a question, and close the panes when done:
 
 ```sh
 # Launch two workers in one Rex tab, named for the work
