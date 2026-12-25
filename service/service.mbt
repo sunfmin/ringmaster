@@ -52,26 +52,19 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
             fix="give one of them",
           )
         }
-        let given = (list : Array[String]) => {
-          if list.is_empty() {
-            None
-          } else {
-            Some(list)
-          }
-        }
         crew.edit(worker, {
           task: if task is None && task_file is None {
             None
           } else {
             Some(text(task, task_file, "--task", "--task-file"))
           },
-          files: given(file),
-          after: if no_after {
-            Some([])
+          files: file,
+          after: if no_after || !after.is_empty() {
+            Some(after)
           } else {
-            given(after)
+            None
           },
-          engines: given(engine),
+          engines: engine,
           kind,
         })
       }

@@ -1,10 +1,11 @@
 ///|
-/// What `edit` gives of a task: what is `None` stays as it is.
+/// What `edit` gives of a task: what is `None`, or an empty list, stays as it
+/// is.
 priv struct Edited {
   task : String?
-  files : Array[String]?
+  files : Array[String]
   after : Array[String]?
-  engines : Array[String]?
+  engines : Array[String]
   kind : String?
 }
 
@@ -21,8 +22,7 @@ async fn Crew::edit(
   name : String,
   edited : Edited,
 ) -> @core.Answer {
-  if edited
-    is { task: None, files: None, after: None, engines: None, kind: None, } {
+  if edited is { task: None, files: [], after: None, engines: [], kind: None, } {
     raise Refuse(
       Usage,
       message="nothing to change",
@@ -30,18 +30,31 @@ async fn Crew::edit(
     )
   }
   let id = self.find(name).id
-  let wish = edited.engines.map(choices)
+  let wish = choices(edited.engines)
+  let block = self.get(id).block
   let after = edited.after.map(names => names.map(name => self.find(name)))
-  if !self.amend(id, edited, wish, after, when=resting) {
-    if after is Some(_) {
-      let worker = self.get(id)
-      raise Refuse(
-        Usage,
-        message="worker \{id} (\{worker.name}) is \{worker.state}: it waits for none any more",
-        fix="`\{@core.binary} tell` it what to do, or `\{@core.binary} stop` it, then `edit` and `retry`",
-      )
+  let tells = edited.task is Some(_) || !edited.files.is_empty()
+  // One at a dialog or a limit may go on by itself, with the task it had: its
+  // pane is closed, and `retry` starts the new one.
+  let sets = if tells {
+    "state = CASE WHEN state IN ('limited', 'blocked') THEN 'stopped' ELSE state END"
+  } else {
+    "name = name"
+  }
+  if self.amend(id, edited, wish, after, sets~, when=resting) {
+    if self.get(id).state == "stopped" {
+      self.measure(id)
+      close_pane(block)
     }
-    self.amend_live(id, edited, wish)
+  } else if after is Some(_) {
+    let worker = self.get(id)
+    raise Refuse(
+      Usage,
+      message="worker \{id} (\{worker.name}) is \{worker.state}: it waits for none any more",
+      fix="`\{@core.binary} tell` it what to do, or `\{@core.binary} stop` it, then `edit` and `retry`",
+    )
+  } else {
+    self.amend_live(id, edited, wish, tells~)
   }
   let warnings = self.shared(self.get(id))
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
@@ -51,11 +64,7 @@ async fn Crew::edit(
     }
     self.settle(id)
   }
-  let json = self.json(self.get(id))
-  if json is Object(fields) {
-    fields["warnings"] = Json::array(warnings)
-  }
-  said(json)
+  self.warned(id, warnings)
 }
 
 ///|
@@ -65,9 +74,9 @@ async fn Crew::amend_live(
   self : Crew,
   id : Int64,
   edited : Edited,
-  wish : Array[@crew.Choice]?,
+  wish : Array[@crew.Choice],
+  tells~ : Bool,
 ) -> Unit {
-  let tells = edited.task is Some(_) || edited.files is Some(_)
   let worker = if tells { self.listening(id) } else { self.get(id) }
   // At work again before the text is typed, so a quick report is kept.
   let held = self.amend(
@@ -75,20 +84,15 @@ async fn Crew::amend_live(
     edited,
     wish,
     None,
-    sets=if tells { again } else { "" },
+    sets=if tells { again } else { "name = name" },
     when=if tells { hears } else { "1" },
   )
   guard held else { raise gone(self.get(id)) }
   if tells {
     let now = self.get(id)
-    let files = if now.files.is_empty() {
-      "whatever the task needs"
-    } else {
-      now.files.join(", ")
-    }
     self.say(
       worker,
-      "The director changed your task. This takes the place of the one you had; go on from your edits, and undo those it no longer wants.\n\nTASK\n\{now.task}\n\nYOUR FILES: \{files}",
+      "The director changed your task. This takes the place of the one you had; go on from your edits, and undo those it no longer wants.\n\nTASK\n\{now.task}\n\nYOUR FILES: \{now.theirs()}",
     )
   }
 }
@@ -100,12 +104,11 @@ fn Crew::amend(
   self : Crew,
   id : Int64,
   edited : Edited,
-  wish : Array[@crew.Choice]?,
+  wish : Array[@crew.Choice],
   after : Array[Worker]?,
-  sets~ : String = "",
+  sets~ : String,
   when~ : String,
 ) -> Bool raise {
-  let before = self.get(id)
   let names = (list : Array[String]) => {
     if list.is_empty() {
       "none"
@@ -113,41 +116,37 @@ fn Crew::amend(
       list.join(", ")
     }
   }
-  let what = []
-  let columns = if sets == "" { [] } else { [sets] }
-  let params : Array[@moondb.Value] = []
-  if edited.task is Some(task) {
-    what.push("a new text")
-    columns.push("task = ?")
-    params.push(Text(task))
-  }
-  if edited.files is Some(files) {
-    what.push("files \{names(before.files)} -> \{names(files)}")
-    columns.push("files = ?")
-    params.push(Text(ToJson::to_json(files).stringify()))
-  }
-  if wish is Some(wish) {
-    let text = (wish : Array[@crew.Choice]) => {
-      names(wish.map(choice => choice.text()))
-    }
-    what.push("engine \{text(before.wish)} -> \{text(wish)}")
-    columns.push("wish = ?")
-    params.push(kept(wish))
-  }
-  if edited.kind is Some(kind) {
-    what.push("kind \{names([before.kind])} -> \{kind}")
-    columns.push("kind = ?")
-    params.push(Text(kind))
-  }
-  if after is Some(after) {
-    what.push(
-      "after \{names(self.needs(id).map(w => w.name))} -> \{names(after.map(w => w.name))}",
-    )
-    // One column is always set.
-    columns.push("name = name")
-  }
   let mut circle : String? = None
   let (held, _) = self.store.write(dry_run=false, tx => {
+    let row = tx.query("SELECT \{columns} FROM workers WHERE id = ?", [
+      Int64(id),
+    ])
+    let before = worker_of(row[0])
+    let what = []
+    let columns = [sets]
+    let params : Array[@moondb.Value] = []
+    let put = (column, value, said) => {
+      columns.push("\{column} = ?")
+      params.push(value)
+      what.push(said)
+    }
+    if edited.task is Some(task) {
+      put("task", Text(task), "a new text")
+    }
+    if !edited.files.is_empty() {
+      put(
+        "files",
+        Text(ToJson::to_json(edited.files).stringify()),
+        "files \{names(before.files)} -> \{names(edited.files)}",
+      )
+    }
+    if !wish.is_empty() {
+      let had = names(before.wish.map(choice => choice.text()))
+      put("wish", kept(wish), "engine \{had} -> \{names(edited.engines)}")
+    }
+    if edited.kind is Some(kind) {
+      put("kind", Text(kind), "kind \{names([before.kind])} -> \{kind}")
+    }
     if after is Some(after) {
       for need in after {
         let waits = tx.query(
@@ -164,6 +163,13 @@ fn Crew::amend(
       return false
     }
     if after is Some(after) {
+      let had = tx
+        .query(
+          "SELECT name FROM needs JOIN workers ON id = need WHERE worker = ? ORDER BY id",
+          [Int64(id)],
+        )
+        .map(row => row.text(0))
+      what.push("after \{names(had)} -> \{names(after.map(w => w.name))}")
       tx.execute("DELETE FROM needs WHERE worker = ?", [Int64(id)])
       need(tx, id, after.map(w => w.id))
     }
@@ -172,11 +178,7 @@ fn Crew::amend(
       [
         Int64(id),
         Text(what.join("; ")),
-        if edited.task is Some(_) {
-          Text(before.task)
-        } else {
-          Null
-        },
+        nullable(edited.task.map(_ => before.task)),
         Int64(now()),
       ],
     )
@@ -185,7 +187,7 @@ fn Crew::amend(
   if circle is Some(name) {
     raise Refuse(
       Usage,
-      message="`\{name}` waits for worker \{id} (\{before.name}) itself: they would wait for each other",
+      message="`\{name}` waits for worker \{id} itself, or is it: they would wait for each other",
       fix="change what `\{name}` comes after first; nothing was changed",
     )
   }
@@ -206,4 +208,18 @@ fn Crew::shared(self : Crew, worker : Worker) -> Array[Json] raise {
     }
   }
   warnings
+}
+
+///|
+/// The worker as it is now, with `warnings`.
+fn Crew::warned(
+  self : Crew,
+  id : Int64,
+  warnings : Array[Json],
+) -> @core.Answer raise {
+  let json = self.json(self.get(id))
+  if json is Object(fields) {
+    fields["warnings"] = Json::array(warnings)
+  }
+  said(json)
 }

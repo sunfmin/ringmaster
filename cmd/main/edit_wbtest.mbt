@@ -86,3 +86,20 @@ async test "a worker at work is told its new task, and one that takes it over ge
     assert_false(opened.contains("Old words"), msg=opened)
   })
 }
+
+///|
+async test "a new text for a worker at a dialog closes its pane, and its retry has the text" {
+  with_crew(env => {
+    env.ok(["start", "--crew", "login", "--name", "api", "--task", "Old words"])
+    |> ignore
+    env.set_status("block:1", "blocked")
+    env.set_screen("block:1", "Pick a colour\n")
+    let answer = env.ok(["wait", "--timeout", "12"])
+    assert_eq(states(answer, "events"), ["api:blocked"])
+    let edited = env.ok(["edit", "api", "--task", "New words"])
+    assert_eq(obj_str(edited, "state"), "stopped")
+    assert_true(env.calls().contains("rex block close block:1"))
+    env.ok(["retry", "api"]) |> ignore
+    assert_true(env.opened()[1].contains("New words"))
+  })
+}

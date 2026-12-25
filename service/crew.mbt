@@ -340,6 +340,16 @@ fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
 }
 
 ///|
+/// The files that are the worker's, as it is told them.
+fn Worker::theirs(self : Worker) -> String {
+  if self.files.is_empty() {
+    "whatever the task needs"
+  } else {
+    self.files.join(", ")
+  }
+}
+
+///|
 /// What a worker is told: its task, whose files are whose, and the rules
 /// that keep a crew in one directory fast.
 fn Crew::brief(self : Crew, worker : Worker) -> String raise {
@@ -347,11 +357,6 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
   let { task, files, .. } = self.get(worker.id)
   let worker = { ..worker, task, files, }
   let others = self.beside(worker.id, worker.dir)
-  let files = if worker.files.is_empty() {
-    "whatever the task needs"
-  } else {
-    worker.files.join(", ")
-  }
   let others = others.map(w => {
     let files = if w.files.is_empty() { "" } else { " (\{w.files.join(", ")})" }
     "\{w.name}\{files}"
@@ -376,7 +381,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|TASK
     $|\{worker.task}\{before}
     $|
-    $|YOUR FILES: \{files}
+    $|YOUR FILES: \{worker.theirs()}
     $|OTHER WORKERS, editing this same directory right now: \{others}
     $|
     $|RULES, all of them for speed
@@ -511,10 +516,14 @@ async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
     return
   }
   errdefer self.news(worker.id, "exited", from="state = 'starting'")
-  // An edit while it was picked may have named other engines.
-  let wish = self.get(worker.id).wish
-  let same = wish.map(w => w.text()) == worker.wish.map(w => w.text())
-  let picked = if same { picked } else { self.pick(wish) }
+  // An edit while it was picked may have named other engines: again, then.
+  if self.get(worker.id).wish != worker.wish {
+    self.set(worker.id, "state = 'queued', started_at = ?", [
+      Int64(worker.started_at),
+    ])
+    |> ignore
+    return self.begin(self.get(worker.id))
+  }
   self.launch(worker, picked, self.brief(worker)) |> ignore
 }
 
@@ -562,11 +571,7 @@ async fn Crew::start(
     self.begin(worker)
     self.settle(id)
   }
-  let json = self.json(self.get(id))
-  if json is Object(fields) {
-    fields["warnings"] = Json::array(warnings)
-  }
-  said(json)
+  self.warned(id, warnings)
 }
 
 ///|
@@ -608,14 +613,11 @@ async fn Crew::plan(
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
-        let need = match names.search(name) {
-          Some(j) => ids[j]
-          None => earlier[name]
-        }
-        tx.execute("INSERT OR IGNORE INTO needs VALUES (?, ?)", [
-          Int64(ids[i]),
-          Int64(need),
-        ])
+        let first = names
+          .search(name)
+          .map(j => ids[j])
+          .unwrap_or_else(() => earlier[name])
+        need(tx, ids[i], [first])
       }
     }
     ids
@@ -641,11 +643,11 @@ async fn Crew::retry(
 ) -> @core.Answer {
   let worker = self.find(name)
   let id = worker.id
-  let wish = if engines.is_empty() { worker.wish } else { choices(engines) }
+  let wish = choices(engines)
   let set = self.set(
     id,
-    "state = 'queued', wish = ?, engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
-    [kept(wish)],
+    "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
+    [if wish.is_empty() { Null } else { kept(wish) }],
     when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
   )
   guard set else {
@@ -960,7 +962,7 @@ async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
     book_limit(account)
   }
   self.measure(id)
-  let picked = Some(self.pick(worker.wish)) catch { _ => None }
+  let picked = Some(self.pick(self.get(id).wish)) catch { _ => None }
   guard picked is Some(picked) &&
     (picked.account is None || picked.account != worker.account) else {
     self.news(id, "limited", from="state = 'starting'")

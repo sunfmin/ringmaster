@@ -284,7 +284,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|- A `queued` one: anything may change. With nothing left to wait for, it starts at once.
           #|- One with a pane: a new text or new files are typed at its worker too, which goes on from its edits; one that was `done` works again. To add to the task or correct it, `ringmaster tell` is shorter, and is kept with the task as well. A new `--engine` holds from its next start: to move it now, `ringmaster stop --worker` it, then `ringmaster retry`.
-          #|- One `stopped`, `exited`, `limited` or `blocked`: what changed is kept for `ringmaster retry`.
+          #|- One `stopped`, `exited`, `limited` or `blocked`: what changed is kept for `ringmaster retry`. A new text or new files close the pane of the last two, which become `stopped`: they could go on with the task they had.
           #|
           #|To put a new task between two: `ringmaster start` it `--after` the first, then `edit` the second to come `--after` the new one. A circle is refused, and changes nothing. `ringmaster log` lists the edits. Answers the worker, and a `warning:` for each file another has too.
         ),

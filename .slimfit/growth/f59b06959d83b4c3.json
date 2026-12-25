@@ -1,0 +1,10 @@
+{
+  "tree": "0caf6802b30c9019e0b5b05a2463b5efd8151df4+031891745c53fc7b",
+  "lines": 344,
+  "serves": "ringmaster edit: change a task already given, as the owner asked",
+  "considered": "Crew::set, Crew::tell, Crew::start, Crew::plan and Crew::retry, whose shared parts are extracted and reused; the changes feed, which is pruned and has no task text",
+  "reviewer": "claude-code:agent-a8dcb8ff0b33511da:claude-opus-5-6",
+  "author": "claude-code:8b892e16-25dd-4a30-87c4-dff40bf14bf7:claude-opus-5-6",
+  "cut": "the second needs-insert loop in plan; Option lists in Edited and the given closure; the files wording written twice; the warnings JSON written twice; and five bugs: an edit lost on a blocked or limited worker, a stale engine list in hand_over, begin ending exited, retry overwriting the engines, amend reading outside its transaction",
+  "answer": "made all four cuts and fixed all five bugs, the first with a test"
+}
