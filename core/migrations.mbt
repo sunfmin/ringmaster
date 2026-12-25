@@ -44,4 +44,30 @@ pub let migrations : Array[String] = [
     #|  at INTEGER NOT NULL
     #|);
   ),
+  (
+    #|ALTER TABLE workers ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+    #|ALTER TABLE workers ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+    #|CREATE TABLE runs (
+    #|  id INTEGER PRIMARY KEY AUTOINCREMENT,
+    #|  worker INTEGER NOT NULL,
+    #|  engine TEXT NOT NULL,
+    #|  account TEXT,
+    #|  asked TEXT,
+    #|  model TEXT,
+    #|  effort TEXT,
+    #|  started_at INTEGER NOT NULL,
+    #|  resumed_at INTEGER NOT NULL,
+    #|  ended_at INTEGER,
+    #|  working_ms INTEGER NOT NULL DEFAULT 0,
+    #|  rounds INTEGER NOT NULL DEFAULT 0,
+    #|  outcome TEXT NOT NULL,
+    #|  session TEXT,
+    #|  calls INTEGER,
+    #|  input INTEGER,
+    #|  cached INTEGER,
+    #|  written INTEGER,
+    #|  output INTEGER
+    #|);
+    #|CREATE INDEX runs_worker ON runs (worker);
+  ),
 ]

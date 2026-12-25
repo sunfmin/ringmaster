@@ -6,7 +6,7 @@
 #derive(Eq, Debug)
 pub(all) enum Request {
   /// `start`, as `--help` says.
-  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, after~ : Array[String])
+  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, kind~ : String?, after~ : Array[String])
   /// `plan`, as `--help` says.
   Plan(crew~ : String, plan_file~ : String, dir~ : String?)
   /// `wait`, as `--help` says.
@@ -25,6 +25,8 @@ pub(all) enum Request {
   Take(crew~ : String)
   /// `log`, as `--help` says.
   Log(crew~ : String?)
+  /// `stats`, as `--help` says.
+  Stats(crew~ : String?, kind~ : String?)
   /// `done`, as `--help` says.
   Done(worker~ : String, result~ : String?, result_file~ : String?)
   /// `ask`, as `--help` says.
@@ -52,8 +54,8 @@ pub(all) enum DbVerb {
 /// its fields beside them, an optional field `null` when `None`.
 pub impl ToJson for Request with fn to_json(self) {
   match self {
-    Start(crew~, name~, task~, task_file~, engine~, file~, dir~, after~) =>
-      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", ToJson::to_json(engine)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir)), ("after", ToJson::to_json(after))])
+    Start(crew~, name~, task~, task_file~, engine~, file~, dir~, kind~, after~) =>
+      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", ToJson::to_json(engine)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir)), ("kind", @help.nullable(kind)), ("after", ToJson::to_json(after))])
     Plan(crew~, plan_file~, dir~) =>
       @help.tagged("plan", [("crew", ToJson::to_json(crew)), ("plan_file", ToJson::to_json(plan_file)), ("dir", @help.nullable(dir))])
     Wait(worker~, all~, timeout~) =>
@@ -68,6 +70,8 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("retry", [("worker", ToJson::to_json(worker)), ("engine", ToJson::to_json(engine))])
     Take(crew~) => @help.tagged("take", [("crew", ToJson::to_json(crew))])
     Log(crew~) => @help.tagged("log", [("crew", @help.nullable(crew))])
+    Stats(crew~, kind~) =>
+      @help.tagged("stats", [("crew", @help.nullable(crew)), ("kind", @help.nullable(kind))])
     Done(worker~, result~, result_file~) =>
       @help.tagged("done", [("worker", ToJson::to_json(worker)), ("result", @help.nullable(result)), ("result_file", @help.nullable(result_file))])
     Ask(worker~, question~, question_file~) =>
@@ -87,7 +91,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
   let fields = @help.Fields::new(json, path)
   let request : Request = match (fields.command(), fields.verb()) {
     ("start", None) =>
-      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.need("engine"), file=fields.need("file"), dir=fields.optional("dir"), after=fields.need("after"))
+      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.need("engine"), file=fields.need("file"), dir=fields.optional("dir"), kind=fields.optional("kind"), after=fields.need("after"))
     ("plan", None) =>
       Plan(crew=fields.need("crew"), plan_file=fields.need("plan_file"), dir=fields.optional("dir"))
     ("wait", None) =>
@@ -102,6 +106,8 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
       Retry(worker=fields.need("worker"), engine=fields.need("engine"))
     ("take", None) => Take(crew=fields.need("crew"))
     ("log", None) => Log(crew=fields.optional("crew"))
+    ("stats", None) =>
+      Stats(crew=fields.optional("crew"), kind=fields.optional("kind"))
     ("done", None) =>
       Done(worker=fields.need("worker"), result=fields.optional("result"), result_file=fields.optional("result_file"))
     ("ask", None) =>

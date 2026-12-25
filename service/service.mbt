@@ -19,10 +19,24 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
         )
       }
       Db(Export) => Exported(store=store.dump().stringify())
-      Start(crew=title, name~, task~, task_file~, engine~, file~, dir~, after~) => {
+      Start(
+        crew=title,
+        name~,
+        task~,
+        task_file~,
+        engine~,
+        file~,
+        dir~,
+        after~,
+        kind~,
+      ) => {
         let engines = choices(engine)
         let task = text(task, task_file, "--task", "--task-file")
-        crew.start(title, { name, files: file, after, engines, task, }, dir)
+        crew.start(
+          title,
+          { name, files: file, after, engines, kind: kind.unwrap_or(""), task, },
+          dir,
+        )
       }
       Plan(crew=title, plan_file~, dir~) =>
         crew.plan(
@@ -33,6 +47,7 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
       Retry(worker~, engine~) => crew.retry(worker, engine)
       Take(crew=title) => crew.take(title)
       Log(crew=title) => crew.log(title)
+      Stats(crew=title, kind~) => crew.stats(title, kind)
       Engines => said({ "engines": Json::array(crew.engines()) })
       Wait(worker~, all~, timeout~) => crew.wait(worker, all~, timeout~)
       Tell(worker~, text=words, text_file~) =>

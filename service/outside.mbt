@@ -235,8 +235,9 @@ priv struct Pick {
 ///|
 /// The first of the choices with quota left, on the account stablehand
 /// picks; with no choice, what comes first in stablehand's order. Without
-/// stablehand, the first choice, on its engine's own login.
-async fn pick(wish : Array[@crew.Choice]) -> Pick {
+/// stablehand, the first that is installed and met no limit lately, on its
+/// engine's own login.
+async fn Crew::pick(self : Crew, wish : Array[@crew.Choice]) -> Pick {
   let walks = if wish.is_empty() {
     [[]]
   } else {
@@ -251,14 +252,7 @@ async fn pick(wish : Array[@crew.Choice]) -> Pick {
   let passed = []
   for i, walk in walks {
     guard run("stablehand", ["pick", ..walk]) is Some({ code: 0, out, .. }) else {
-      if wish is [{ engine, model, }, ..] {
-        return { engine, model, account: None, }
-      }
-      raise Refuse(
-        NoEngine,
-        message="stablehand, which picks the engine, is missing or refused",
-        fix="name one with `--engine`, or see `stablehand pick`",
-      )
+      return self.pick_alone(wish)
     }
     let json = @json.parse(out) catch { _ => Json::null() }
     let string = key => {
@@ -277,11 +271,67 @@ async fn pick(wish : Array[@crew.Choice]) -> Pick {
     }
     passed.push(passed_over(json))
   }
-  raise Refuse(
+  raise no_quota(passed)
+}
+
+///|
+fn no_quota(passed : Array[String]) -> Error {
+  Refuse(
     NoEngine,
     message="no engine it may run on has quota: \{passed.join("; ")}",
     fix="`\{@core.binary} engines` says what has; name that with `--engine`",
   )
+}
+
+///|
+/// Every engine, in the order tried when none is named and there is no
+/// stablehand.
+let every : Array[@crew.Engine] = [Codex, Agy, Claude]
+
+///|
+/// The first of the choices that can start, with no stablehand to ask.
+async fn Crew::pick_alone(self : Crew, wish : Array[@crew.Choice]) -> Pick {
+  let wish = if wish.is_empty() {
+    every.map(engine => @crew.Choice::{ engine, model: None, })
+  } else {
+    wish
+  }
+  let passed = []
+  for choice in wish {
+    match self.unfit(choice) {
+      None =>
+        return { engine: choice.engine, model: choice.model, account: None, }
+      Some(why) => passed.push("\{choice.text()}: \{why}")
+    }
+  }
+  raise no_quota(passed)
+}
+
+///|
+/// How long an engine that met its limit is passed over when nothing says
+/// when the limit ends, in ms.
+const LIMITED : Int64 = 3600000
+
+///|
+/// Why the choice cannot start on its engine's own login, as far as this
+/// store knows; `None` when it can.
+async fn Crew::unfit(self : Crew, choice : @crew.Choice) -> String? {
+  if run(choice.engine.name(), ["--version"]) is None {
+    return Some("not on PATH")
+  }
+  let met = self.store.read(tx => {
+    tx.query(
+      "SELECT ended_at FROM runs WHERE engine = ? AND account IS NULL AND outcome = 'limited' AND ended_at > ? AND (? IS NULL OR asked IS NULL OR asked = ?) ORDER BY id DESC LIMIT 1",
+      [
+        Text(choice.engine.name()),
+        Int64(now() - LIMITED),
+        nullable(choice.model),
+        nullable(choice.model),
+      ],
+    )
+  })
+  guard met is [row, ..] else { return None }
+  Some("it met its limit \{(now() - row.int64(0)) / 60000L} min ago")
 }
 
 ///|
@@ -294,14 +344,10 @@ async fn Crew::engines(self : Crew) -> Array[Json] {
       field(account, "off") != Some(Json::boolean(true))
     })
   } else {
-    raise Refuse(
-      NoEngine,
-      message="`stablehand status` does not answer",
-      fix="brew install sunfmin/tap/stablehand, or name an engine with `--engine`",
-    )
+    return self.engines_alone()
   }
   let rows : Array[Json] = []
-  for engine in ([Codex, Agy, Claude] : Array[@crew.Engine]) {
+  for engine in every {
     let working = self.on(engine)
     // Each group's windows, and the models it is for.
     let groups : Map[String, (Array[Json], Array[Json])] = Map([])
@@ -332,7 +378,7 @@ async fn Crew::engines(self : Crew) -> Array[Json] {
       let (windows, models) = row
       let model = if models is [String(model), ..] { Some(model) } else { None }
       let (account, why) = try {
-        let picked = pick([{ engine, model, }])
+        let picked = self.pick([{ engine, model, }])
         (picked.account, None)
       } catch {
         Refuse(_, message~, ..) => (None, Some(message))
@@ -355,6 +401,30 @@ async fn Crew::engines(self : Crew) -> Array[Json] {
         "working": Json::number(working.to_double()),
       })
     }
+  }
+  rows
+}
+
+///|
+/// The rows of `engines` with no stablehand: what is installed and met no
+/// limit lately, its quota not known.
+async fn Crew::engines_alone(self : Crew) -> Array[Json] {
+  let rows : Array[Json] = []
+  for engine in every {
+    let why = self.unfit({ engine, model: None, })
+    rows.push({
+      "engine": Json::string(engine.name()),
+      "group": "",
+      "models": [],
+      "can_start": Json::boolean(why is None),
+      "account": Json::null(),
+      "why": match why {
+        Some(why) => Json::string(why)
+        None => Json::null()
+      },
+      "windows": [],
+      "working": Json::number(self.on(engine).to_double()),
+    })
   }
   rows
 }
@@ -411,8 +481,8 @@ async fn doctor() -> Array[@core.Finding] {
   }
   if !(run("stablehand", ["order", "show"]) is Some({ code: 0, .. })) {
     findings.push({
-      finding: "`stablehand` does not answer: `start` needs `--engine`, and no other engine takes over at a limit",
-      fix: "brew install sunfmin/tap/stablehand",
+      finding: "`stablehand` does not answer: workers run on each engine's own login, and how much quota is left is not known",
+      fix: "nothing, if one account an engine is enough; else brew install sunfmin/tap/stablehand",
     })
   }
   for program in ["codex", "agy", "claude"] {

@@ -43,6 +43,7 @@ test "a plan's headers end at the first blank line; its text is kept as written"
       name: "db",
       files: ["src/db", "src/schema.sql"],
       after: [],
+      kind: "",
       engines: [
         { engine: Codex, model: Some("o3"), },
         { engine: Claude, model: None, },
@@ -53,6 +54,7 @@ test "a plan's headers end at the first blank line; its text is kept as written"
       name: "api",
       files: [],
       after: ["db", "earlier"],
+      kind: "",
       engines: [],
       task: "Its task.",
     },

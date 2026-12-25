@@ -1,4 +1,4 @@
 // Pure: who the engines are, what their screens say, what a worker is told.
 import {
   "moonbitlang/core/json",
-} for "test"
+}

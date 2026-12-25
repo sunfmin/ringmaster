@@ -9,9 +9,15 @@ import {
 // Values
 pub fn clashes(Array[Planned]) -> Array[String]
 
+pub fn compare(Array[@json.Json]) -> Array[@json.Json]
+
 pub fn dialog(String) -> Dialog?
 
 pub fn limited(String) -> Bool
+
+pub fn opening(String) -> String
+
+pub fn openings(String) -> Array[String]
 
 pub fn overlap(Array[String], Array[String]) -> Array[String]
 
@@ -54,6 +60,7 @@ pub fn Engine::account_kind(Self) -> String
 pub fn Engine::argv(Self, model~ : String?, prompt~ : String) -> Array[String]
 pub fn Engine::name(Self) -> String
 pub fn Engine::parse(String) -> Self?
+pub fn Engine::usage(Self, String) -> Usage?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Planned {
@@ -61,7 +68,19 @@ pub(all) struct Planned {
   files : Array[String]
   after : Array[String]
   engines : Array[Choice]
+  kind : String
   task : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Usage {
+  model : String?
+  effort : String?
+  calls : Int64
+  input : Int64
+  cached : Int64
+  written : Int64
+  output : Int64
 }
 
 // Type aliases

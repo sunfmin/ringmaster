@@ -27,11 +27,12 @@ priv struct Worker {
   started_at : Int64
   presses : Int32
   wish : Array[@crew.Choice]
+  kind : String
 }
 
 ///|
 /// The columns `worker_of` reads, in its order.
-let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish"
+let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind"
 
 ///|
 fn worker_of(row : @moondb.Row) -> Worker raise {
@@ -40,6 +41,7 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
     id: row.int64(0),
     crew: row.text(14),
     presses: row.int(15),
+    kind: row.text(17),
     wish: row
     .text(16)
     .split(",")
@@ -85,6 +87,7 @@ fn Worker::fields(self : Worker) -> Map[String, Json] {
     "block": Json::string(self.block),
     "files": Json::array(self.files.map(file => Json::string(file))),
     "state": Json::string(self.state),
+    "kind": Json::string(self.kind),
     "result": maybe(self.result),
     "engines": Json::array(self.wish.map(choice => Json::string(choice.text()))),
   }
@@ -196,16 +199,17 @@ fn Crew::set(
   let read = "SELECT \{columns} FROM workers WHERE id = ? AND (\{when})"
   let (held, _) = self.store.write(dry_run=false, tx => {
     guard tx.query(read, [Int64(id)]) is [row, ..] else { return false }
-    let before = worker_of(row).json()
+    let before = worker_of(row)
     tx.execute("UPDATE workers SET \{sets} WHERE id = ?", [..params, Int64(id)])
     let after = worker_of(
       tx.query("SELECT \{columns} FROM workers WHERE id = ?", [Int64(id)])[0],
-    ).json()
+    )
+    clock(tx, id, before.state, after.state)
     tx.change(
       kind="worker",
       id=id.to_string(),
-      from=Some(before),
-      to=Some(after),
+      from=Some(before.json()),
+      to=Some(after.json()),
     )
     true
   })
@@ -235,6 +239,8 @@ async fn Crew::launch(
   picked : Pick,
   prompt : String,
 ) -> Bool {
+  let (_, key) = self.open_run(worker, picked)
+  let prompt = "\{@crew.opening(key)} \{prompt}"
   let argv = picked.engine.argv(model=picked.model, prompt~)
   let argv = match picked.account {
     Some(account) => ["stablehand", "run", "--account", account, "--", ..argv]
@@ -339,7 +345,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     "\n\nAnother AI began this task and could not finish it. Its edits are in the directory: read `git diff` of your files first, and go on from there."
   }
   (
-    $|You are the worker "\{worker.name}" (\{worker.id}) of a crew. The director, another AI, gave you this task and waits for your report.
+    $|you are the worker "\{worker.name}" (\{worker.id}) of a crew. The director, another AI, gave you this task and waits for your report.
     $|
     $|TASK
     $|\{worker.task}\{before}
@@ -421,8 +427,8 @@ fn Crew::insert(
   after : Array[Int64],
 ) -> Int64 raise {
   tx.execute(
-    "INSERT INTO workers (director, crew, name, engine, wish, dir, block, files, task, state, started_at) " +
-    "VALUES (?, ?, ?, '', ?, ?, '', ?, ?, 'queued', 0)",
+    "INSERT INTO workers (director, crew, name, engine, wish, dir, block, files, task, kind, created_at, state, started_at) " +
+    "VALUES (?, ?, ?, '', ?, ?, '', ?, ?, ?, ?, 'queued', 0)",
     [
       Text(self.director),
       Text(crew),
@@ -431,6 +437,8 @@ fn Crew::insert(
       Text(dir),
       Text(ToJson::to_json(task.files).stringify()),
       Text(task.task),
+      Text(task.kind),
+      Int64(now()),
     ],
   )
   let worker = worker_of(
@@ -472,7 +480,7 @@ fn Crew::ready(self : Crew) -> Array[Worker] raise {
 /// Starts the queued `worker`, unless another command did. Refused, it is
 /// queued still, when none of its engines has quota.
 async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
-  let picked = pick(worker.wish)
+  let picked = self.pick(worker.wish)
   guard self.set(
     worker.id,
     "state = 'starting', started_at = ?",
@@ -631,6 +639,7 @@ async fn Crew::retry(
       fix="`\{@core.binary} tell` it more, or `\{@core.binary} stop` it first",
     )
   }
+  self.measure(id)
   close_pane(worker.block)
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
     self.begin(worker)
@@ -711,7 +720,7 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
   }
   said({
     "crew": Json::string(crew),
-    "workers": Json::array(workers.map(w => self.json(w))),
+    "workers": Json::array(workers.map(w => self.with_run(w))),
     "answers": Json::array(answers),
   })
 }
@@ -903,10 +912,6 @@ async fn Crew::tend_all(self : Crew, workers : Array[Worker]) -> Unit {
 /// its own account is booked at its limit first. With none left, `limited`.
 async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
   let id = worker.id
-  guard worker.account is Some(account) else {
-    self.news(id, "limited")
-    return
-  }
   // One of those that see the limit at once hands over.
   guard self.set(
     id,
@@ -916,9 +921,13 @@ async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
   ) else {
     return
   }
-  book_limit(account)
-  let picked = Some(pick(worker.wish)) catch { _ => None }
-  guard picked is Some(picked) && picked.account != Some(account) else {
+  if worker.account is Some(account) {
+    book_limit(account)
+  }
+  self.measure(id)
+  let picked = Some(self.pick(worker.wish)) catch { _ => None }
+  guard picked is Some(picked) &&
+    (picked.account is None || picked.account != worker.account) else {
     self.news(id, "limited", from="state = 'starting'")
     return
   }
@@ -962,12 +971,13 @@ async fn Crew::wait(
         short is Some(error) {
         raise error
       }
+      self.measure_all(news.events.map(w => w.id))
       let timed_out = timed_out && news.events.is_empty() && news.live
       let told = (workers : Array[Worker]) => {
         Json::array(workers.map(w => self.json(w)))
       }
       let json : Map[String, Json] = {
-        "events": told(news.events),
+        "events": Json::array(news.events.map(w => self.with_run(w))),
         "working": told(news.working),
         "queued": told(news.queued),
         "timed_out": Json::boolean(timed_out),
@@ -1154,6 +1164,7 @@ async fn Crew::stop(
     }
     if worker.state != "stopped" &&
       !(worker.state == "done" && worker.block == "") {
+      self.measure(worker.id)
       close_pane(worker.block)
       self.set(worker.id, set, []) |> ignore
       stopped.push(Json::string(worker.id.to_string()))

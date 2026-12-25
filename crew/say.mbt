@@ -2,87 +2,124 @@
 /// A command's answer, its JSON, as the few lines an agent reads: who has
 /// news and its report whole, who still works, what to run next.
 pub fn say(answer : Json) -> String {
-  match answer {
-    { "error": String(_), "faults": Array(faults), .. } =>
-      faults
+  // One shape after another, not one `match` of them all: the compiler
+  // writes that out for every mix of their fields, and each shape doubles it.
+  if list(answer, "faults") is Some(faults) {
+    return faults
       .map(fault => {
         "error: \{text(fault, "message")}\nfix: \{text(fault, "fix")}"
       })
       .join("\n")
-    { "findings": Array([]), .. } =>
+  }
+  if list(answer, "findings") is Some(findings) {
+    return if findings.is_empty() {
       "ready: Rex, stablehand and the engines are there"
-    { "findings": Array(findings), .. } =>
+    } else {
       findings
       .map(one => "- \{text(one, "finding")}\n  fix: \{text(one, "fix")}")
       .join("\n")
-    { "events": Array(events), "working": Array(working), .. } => {
-      let parts = events.map(news)
-      if events.is_empty() {
-        parts.push("no news")
-      }
-      if answer is { "engines": Array(engines), .. } {
-        parts.push("WHAT CAN RUN NOW\n" + engines.map(can_run).join("\n"))
-      }
-      parts.push(
-        if working.is_empty() {
-          "none is working now"
-        } else {
-          "still working: " + working.map(title).join(", ")
-        },
-      )
-      if answer is { "queued": Array([_, ..] as queued), .. } {
-        parts.push("queued:\n" + queued.map(line).join("\n"))
-      }
-      parts.join("\n\n")
     }
-    { "answers": Array(answers), "workers": Array(workers), .. } => {
-      let parts = workers.map(one => {
-        let result = text(one, "result")
-        if result == "" {
-          line(one)
-        } else {
-          "\{line(one)}\n\{result}"
-        }
-      })
-      if !answers.is_empty() {
-        parts.push("DECIDED FOR THE WORKERS")
-      }
-      for one in answers {
-        parts.push(
-          "\{title(one)} asked:\n\{text(one, "question")}\nanswered:\n\{text(one, "answer")}",
-        )
-      }
-      parts.join("\n\n")
-    }
-    { "engines": Array(engines), "state"? : None, .. } =>
-      engines.map(can_run).join("\n")
-    { "workers": Array([]), .. } => "no tasks"
-    { "workers": Array(workers), .. } =>
-      [..workers.map(line), ..warned(answer)].join("\n")
-    { "stopped": Array([]), .. } => "nothing to stop"
-    { "stopped": Array(ids), .. } =>
-      "stopped " +
-      ids
-      .map(id => {
-        match id {
-          String(id) => id
-          _ => ""
-        }
-      })
-      .join(", ")
-    { "screen": String(screen), .. } => {
-      let result = text(answer, "result")
-      let result = if result == "" { "" } else { "\n\nLAST REPORT\n\{result}" }
-      "\{line(answer)}\n\nTASK\n\{text(answer, "task")}\{result}\n\nSCREEN\n\{screen}"
-    }
-    { "warnings": Array(_), .. } =>
-      [
-        "\{line(answer)}, in the tab \"\{text(answer, "crew")}\"",
-        ..warned(answer),
-      ].join("\n")
-    { "worker": String(_), .. } => line(answer)
-    _ => answer.stringify(indent=2)
   }
+  if list(answer, "compared") is Some(rows) {
+    return if rows.is_empty() {
+      "no run has ended yet"
+    } else {
+      stats(rows, answer)
+    }
+  }
+  if list(answer, "events") is Some(events) {
+    return waited(events, answer)
+  }
+  if list(answer, "answers") is Some(answers) {
+    return logged(answers, answer)
+  }
+  if list(answer, "workers") is Some(workers) {
+    return if workers.is_empty() {
+      "no tasks"
+    } else {
+      [..workers.map(line), ..warned(answer)].join("\n")
+    }
+  }
+  if list(answer, "stopped") is Some(ids) {
+    return if ids.is_empty() {
+      "nothing to stop"
+    } else {
+      "stopped " + ids.map(string).join(", ")
+    }
+  }
+  if text(answer, "worker") == "" {
+    return match list(answer, "engines") {
+      Some(engines) => engines.map(can_run).join("\n")
+      None => answer.stringify(indent=2)
+    }
+  }
+  if answer is { "screen": String(screen), .. } {
+    let result = text(answer, "result")
+    let result = if result == "" { "" } else { "\n\nLAST REPORT\n\{result}" }
+    return "\{line(answer)}\n\nTASK\n\{text(answer, "task")}\{result}\n\nSCREEN\n\{screen}"
+  }
+  if list(answer, "warnings") is Some(_) {
+    return [
+      "\{line(answer)}, in the tab \"\{text(answer, "crew")}\"",
+      ..warned(answer),
+    ].join("\n")
+  }
+  line(answer)
+}
+
+///|
+/// The list `json` has as `name`.
+fn list(json : Json, name : String) -> Array[Json]? {
+  if json is Object(fields) && fields.get(name) is Some(Array(items)) {
+    Some(items)
+  } else {
+    None
+  }
+}
+
+///|
+/// The answer of `wait`: its `events`, and who goes on.
+fn waited(events : Array[Json], answer : Json) -> String {
+  let parts = events.map(news)
+  if events.is_empty() {
+    parts.push("no news")
+  }
+  if list(answer, "engines") is Some(engines) {
+    parts.push("WHAT CAN RUN NOW\n" + engines.map(can_run).join("\n"))
+  }
+  let working = list(answer, "working").unwrap_or([])
+  parts.push(
+    if working.is_empty() {
+      "none is working now"
+    } else {
+      "still working: " + working.map(title).join(", ")
+    },
+  )
+  if list(answer, "queued") is Some([_, ..] as queued) {
+    parts.push("queued:\n" + queued.map(line).join("\n"))
+  }
+  parts.join("\n\n")
+}
+
+///|
+/// The answer of `log`: each task with its report, then what was decided.
+fn logged(answers : Array[Json], answer : Json) -> String {
+  let parts = list(answer, "workers")
+    .unwrap_or([])
+    .map(one => {
+      let result = text(one, "result")
+      let result = if result == "" { "" } else { "\n\{result}" }
+      "\{line(one)}\{spent(one)}\{result}"
+    })
+  if !answers.is_empty() {
+    parts.push("DECIDED FOR THE WORKERS")
+  }
+  for one in answers {
+    parts.push(
+      "\{title(one)} asked:\n\{text(one, "question")}\nanswered:\n\{text(one, "answer")}",
+    )
+  }
+  parts.join("\n\n")
 }
 
 ///|
@@ -115,6 +152,91 @@ fn line(worker : Json) -> String {
 }
 
 ///|
+/// What the latest run of a worker took, ` [1m 5s, 8.2k new tokens, 90k
+/// cached, haiku]`.
+fn spent(worker : Json) -> String {
+  guard worker is { "run": run, .. } else { return "" }
+  " [\{took(run)}]"
+}
+
+///|
+/// What a run took, and on what.
+fn took(run : Json) -> String {
+  let tokens = if run is { "output": Number(_, ..), .. } {
+    "\{amount(new_tokens(run))} new tokens, \{amount(count(run, "cached"))} cached"
+  } else {
+    "tokens not known"
+  }
+  "\{duration(count(run, "seconds"))}, \{tokens}, \{ran_on(run)}"
+}
+
+///|
+/// The answer of `stats`: a line for each engine and model within a kind,
+/// then each run of the crew asked for.
+fn stats(rows : Array[Json], answer : Json) -> String {
+  let lines = ["MEDIANS OF THE RUNS DONE, the quickest first within a kind"]
+  for row in rows {
+    let kind = text(row, "kind")
+    let kind = if kind == "" { "no kind" } else { kind }
+    let done = count(row, "done")
+    let medians = if done == 0L {
+      "none done"
+    } else if count(row, "measured") == 0L {
+      "\{duration(count(row, "seconds"))}, tokens not known"
+    } else {
+      "\{duration(count(row, "seconds"))}, \{amount(count(row, "new_tokens"))} new tokens, \{amount(count(row, "cached_tokens"))} cached"
+    }
+    lines.push(
+      "\{kind}: \{text(row, "on")}: \{medians} (\{done} done of \{count(row, "runs")})",
+    )
+  }
+  if answer is { "runs": Array(runs), .. } {
+    lines.push("")
+    lines.push("RUNS")
+    let mut work = 0L
+    let mut tokens = 0L
+    for run in runs {
+      work += count(run, "seconds")
+      tokens += new_tokens(run)
+      lines.push("\{title(run)}: \{text(run, "outcome")}, \{took(run)}")
+    }
+    lines.push("")
+    lines.push(
+      "the crew took \{duration(count(answer, "crew_seconds"))} for \{duration(work)} of work, and \{amount(tokens)} new tokens",
+    )
+  }
+  lines.join("\n")
+}
+
+///|
+/// Seconds as `1h 2m`, `3m 4s` or `5s`.
+fn duration(seconds : Int64) -> String {
+  if seconds >= 3600 {
+    "\{seconds / 3600}h \{seconds % 3600 / 60}m"
+  } else if seconds >= 60 {
+    "\{seconds / 60}m \{seconds % 60}s"
+  } else {
+    "\{seconds}s"
+  }
+}
+
+///|
+/// A count of tokens, `950`, `8.2k` or `1.3M`.
+fn amount(n : Int64) -> String {
+  let tenth = (unit : Int64, name : String) => {
+    let tenths = (n * 10 + unit / 2) / unit
+    "\{tenths / 10}.\{tenths % 10}\{name}"
+  }
+  if n >= 1000000 {
+    tenth(1000000, "M")
+  } else if n >= 1000 {
+    tenth(1000, "k")
+  } else {
+    n.to_string()
+  }
+}
+
+///|
 /// A row of `engines`, on one line, its models on another.
 fn can_run(row : Json) -> String {
   let group = text(row, "group")
@@ -134,7 +256,13 @@ fn can_run(row : Json) -> String {
     _ => ""
   }
   let windows = if windows == "" { "quota not known" } else { windows }
-  let can = if row is { "can_start": True, .. } { "can start" } else { "FULL" }
+  let can = if row is { "can_start": True, .. } {
+    "can start"
+  } else if row is { "windows": Array([_, ..]), .. } {
+    "FULL"
+  } else {
+    "cannot start, \{text(row, "why")}"
+  }
   let working = match row {
     { "working": Number(n, ..), .. } if n > 0.0 =>
       "; \{n.to_int()} at work on it"
@@ -156,7 +284,7 @@ fn news(worker : Json) -> String {
   let result = text(worker, "result")
   let head = title(worker)
   match text(worker, "state") {
-    "done" => "\{head} is done:\n\{result}"
+    "done" => "\{head} is done\{spent(worker)}:\n\{result}"
     "asking" =>
       "\{head} asks:\n\{result}\nanswer it: ringmaster tell \{id} --text \"…\""
     "blocked" =>

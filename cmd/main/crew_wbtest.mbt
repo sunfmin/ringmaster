@@ -56,6 +56,8 @@ async fn CrewEnv::run(
     "REX_BLOCK": rex_block,
     "STANDIN_DIR": self.standin,
     "PATH": self.path,
+    // The engines' records of sessions are looked for here.
+    "HOME": self.standin,
   }
   let ran = @process.run(
     self.exe,

@@ -19,6 +19,7 @@ enum Command {
   Retry
   Take
   Log
+  Stats
   Done
   Ask
   Engines
@@ -42,7 +43,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|Start independent tasks at once, in parallel calls: there is no limit on how many. All workers edit the one directory. Name each one's files with `--file`: the others are told them, and `warnings` names those another live worker has too. The worker is also told to run only the tests of what it changed, to leave errors in others' files alone, to write nothing with git, and how to report: do not repeat that in the task. Say in the task what to do, what to read first, and what done looks like.
           #|
-          #|You know the task, so choose what runs it: read `ringmaster engines` for what has quota, then give `--engine`, the best for the task first, then what will do. When a worker runs out of quota, `wait` hands its task to the next of these; with none left you are told, `limited`, and choose again.
+          #|You know the task, so choose what runs it: read `ringmaster engines` for what has quota and `ringmaster stats` for what was quick and used few tokens on tasks of its kind, then give `--engine`, the best for the task first, then what will do. When a worker runs out of quota, `wait` hands its task to the next of these; with none left you are told, `limited`, and choose again.
           #|
           #|Give a long task on stdin, its heredoc quoted so the shell leaves it alone:
           #|
@@ -81,7 +82,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "engine",
-            help="What to run it on: `codex`, `agy` or `claude`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. stablehand picks when not given.",
+            help="What to run it on: `codex`, `agy` or `claude`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. When not given, stablehand picks, or without it the first installed of codex, agy and claude.",
             value_name="ENGINE[/MODEL]",
             field=List(Text),
             repeatable=true,
@@ -97,6 +98,12 @@ impl @help.Command for Command with fn help(self) {
             "dir",
             help="The directory it works in; this one when not given.",
             value_name="DIR",
+            field=Optional(Text),
+          ),
+          @help.Arg::option(
+            "kind",
+            help="What sort of task it is, in a word you use again for its like (`tests`, `bugfix`, `docs`): `ringmaster stats` compares engines within a kind.",
+            value_name="KIND",
             field=Optional(Text),
           ),
           @help.Arg::option(
@@ -119,6 +126,7 @@ impl @help.Command for Command with fn help(self) {
           #|ringmaster plan --crew 'login redesign' --plan-file - <<'PLAN'
           #|=== db
           #|files: src/db, schema.sql
+          #|kind: schema
           #|
           #|Add the sessions table …
           #|
@@ -131,7 +139,7 @@ impl @help.Command for Command with fn help(self) {
           #|PLAN
           #|```
           #|
-          #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:` and `engine:`, comma lists; `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
+          #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:` and `engine:`, comma lists, and `kind:`, a word (as `--kind` for `start`); `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
           #|
           #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` only where a task needs the other's result, or edits the same files.
           #|
@@ -320,6 +328,32 @@ impl @help.Command for Command with fn help(self) {
           ),
         ],
       )
+    Stats =>
+      @help.CommandHelp::new(
+        "stats",
+        group=by_the_agent,
+        text=(
+          #|Answers how long tasks took and how many tokens they used, to choose better next time: less of both is better. First, by the kind of task and the engine and model that ran it, the medians of the runs that ended `done`; then, with `--crew`, each run of that crew, and how long the crew took from its first task to its last report.
+          #|
+          #|A run is one engine's go at a task: a task handed over at a limit or tried again has several. Its time is what it was at work, not what it waited for an answer or a next message. Its tokens are read from the engine's own record of the session: `new` are those read afresh, put in the cache and written out; `cached` those the cache gave, which cost far less. Engines count tokens each in their own way, so compare tokens within an engine first. A run whose record is not found has no tokens.
+          #|
+          #|It measures again the runs whose panes are open. Few runs say little: read how many there are.
+        ),
+        args=[
+          @help.Arg::option(
+            "crew",
+            help="Only this crew's runs, each of them listed.",
+            value_name="TITLE",
+            field=Optional(Text),
+          ),
+          @help.Arg::option(
+            "kind",
+            help="Only tasks of this kind.",
+            value_name="KIND",
+            field=Optional(Text),
+          ),
+        ],
+      )
     Done =>
       @help.CommandHelp::new(
         "done",
@@ -381,7 +415,7 @@ impl @help.Command for Command with fn help(self) {
         "engines",
         group=by_the_agent,
         text=(
-          #|Answers what a worker can run on now, for you to choose: each engine, by group of models where its quota is kept by group, whether one more can start, how much of each quota window is used and when it resets, the models it names, and how many workers are on it. Read from stablehand; changes nothing.
+          #|Answers what a worker can run on now, for you to choose: each engine, by group of models where its quota is kept by group, whether one more can start, how much of each quota window is used and when it resets, the models it names, and how many workers are on it. Read from stablehand. Without it, every engine runs on its own login: this says which are installed and which met a limit within the hour, and not how much is left. Changes nothing.
         ),
       )
     Doctor =>
@@ -463,7 +497,7 @@ fn manual() -> @help.Help[Command] {
       #|
       #|- Decide what a worker asks yourself, and `tell` it. Leave for the person only what spends money, deletes what cannot be made again, or is seen outside this machine; the tasks that do not need it go on.
       #|- As each part that builds and passes its own tests is done, commit its files alone (`git commit -- <files>`), and push nothing. Then `ringmaster stop --worker` it, to free its pane.
-      #|- At the end, tell the person what `ringmaster log` answers: what was done, and what you decided.
+      #|- At the end, tell the person what `ringmaster log` answers: what was done, and what you decided; and `ringmaster stats --crew` what it took.
       #|
       #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/ringmaster/ringmaster.db` (`~/.local/share` when unset), or `--db`, or `RINGMASTER_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction, and its `--dry-run` runs it and rolls it back. A read answers the store's cursor, which `ringmaster changes --since` follows on from.
       #|
@@ -496,6 +530,7 @@ fn manual() -> @help.Help[Command] {
       Retry,
       Take,
       Log,
+      Stats,
       Done,
       Ask,
       Engines,
