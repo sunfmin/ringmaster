@@ -1,0 +1,40 @@
+{
+  "tree": "5d85d58be996258eaf11ae35fcd5e31823f20ba8+64b43634e1def3c4",
+  "picker": "grok:01a2ac3a-b03c-7ec1-857a-174ce293ad23:grok-4.7-build",
+  "author": "claude-code:055d1543-4fbe-5f41-a0d9-4d611afa9280:opus",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/service.mbt:48:12: replace no_after && !after.is_empty() with false in handle [m-5ee27a6bfa01d75b]",
+        "why": "Tests give --after and --no-after in separate edits, so a conflict guard that stays quiet still passes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/crew.mbt:520:6: replace self.get(worker.id).wish != worker.wish with false in Crew::begin [m-834c4d9ec32b3974]",
+        "why": "Every launch keeps the wish it was picked with, so leaving that wish in place still passes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/crew.mbt:744:29: replace row.is_null(3) with false in Crew::log [m-0f01d0c0cdc86d64]",
+        "why": "The only edit the log test reads has a task_before string, so the text branch still matches that row.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/edit.mbt:136:8: replace !edited.files.is_empty() with true in Crew::amend [m-41927ce9b1c9569b]",
+        "why": "Edits that omit --file are checked by task, state, or a later --file, so writing an empty file list still passes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/edit.mbt:147:8: replace edited.kind is Some(kind) with false in Crew::amend [m-62a5d3f17b7e0eb1]",
+        "why": "The kind edit is checked only through what the worker is told, so a kind left as it stood still passes.",
+        "outcome": "unviable",
+        "first_outcome": "unviable"
+      }
+    ]
+  },
+  "added_lines": 406
+}

@@ -28,9 +28,19 @@ async test "a queued task is edited under its own id, and starts as it then stan
     assert_false(opened[1].contains("Build the api."), msg=opened[1])
     assert_true(opened[1].contains("YOUR FILES: src/api"), msg=opened[1])
     assert_true(opened[1].contains("--model opus"), msg=opened[1])
-    let edits = obj_arr(env.ok(["log"]), "edits")
-    assert_eq(edits.length(), 1)
-    assert_eq(obj_str(as_obj(edits[0]), "task_before"), "Build the api.")
+    // One that names neither text nor files leaves both.
+    env.ok(["edit", "api", "--kind", "bugfix"]) |> ignore
+    let api = env.ok(["show", "api"])
+    assert_eq(obj_str(api, "kind"), "bugfix")
+    assert_eq(obj_arr(api, "files"), [Json::string("src/api")])
+    let edits = obj_arr(env.ok(["log"]), "edits").map(as_obj)
+    assert_eq(edits.map(edit => (obj_str(edit, "what"), edit["task_before"])), [
+      (
+        "a new text; files none -> src/api; engine none -> claude/opus; kind  -> feature",
+        Json::string("Build the api."),
+      ),
+      ("kind feature -> bugfix", Json::null()),
+    ])
   })
 }
 
@@ -51,6 +61,8 @@ async test "what a task waits for is edited: a circle changes nothing, and with 
     let (code, out, _) = env.run(["edit", "db", "--after", "ui"])
     assert_eq(code, 2, msg=out)
     let (code, out, _) = env.run(["edit", "api"])
+    assert_eq(code, 2, msg=out)
+    let (code, out, _) = env.run(["edit", "api", "--after", "db", "--no-after"])
     assert_eq(code, 2, msg=out)
     // A new task between two.
     env.ok(["edit", "ui", "--after", "db"]) |> ignore
@@ -101,5 +113,38 @@ async test "a new text for a worker at a dialog closes its pane, and its retry h
     assert_true(env.calls().contains("rex block close block:1"))
     env.ok(["retry", "api"]) |> ignore
     assert_true(env.opened()[1].contains("New words"))
+  })
+}
+
+///|
+async test "engines named while a worker's engine is picked are the ones it starts on" {
+  with_crew(env => {
+    let bin = "\{env.standin}/bin"
+    let edited = "\{env.standin}/edited"
+    let real = @fs.realpath("tests/standins/stablehand")
+    @fs.mkdir(bin)
+    // The first pick, for `codex`, answers only after the edit is in: another
+    // director's, which does not start the worker itself.
+    @fs.write_text(
+      "\{bin}/stablehand",
+      (
+        $|#!/bin/sh
+        $|if [ "$1" = pick ] && mkdir '\{edited}' 2>/dev/null; then
+        $|  REX_BLOCK=block:9 '\{env.exe}' edit 1 --engine claude/opus --json >'\{edited}/answer' 2>&1 || exit 1
+        $|fi
+        $|exec '\{real}' "$@"
+      ),
+      create_mode=CreateOrTruncate,
+      permission=0o755,
+    )
+    let env = { ..env, path: "\{bin}:\{env.path}", }
+    let started = env.ok([
+      "start", "--crew", "login", "--name", "api", "--task", "Work", "--engine",
+      "codex",
+    ])
+    assert_eq(obj_str(started, "engine"), "claude")
+    let opened = env.opened()
+    assert_eq(opened.length(), 1)
+    assert_true(opened[0].contains("--model opus"), msg=opened[0])
   })
 }
