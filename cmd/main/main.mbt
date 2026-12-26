@@ -557,7 +557,15 @@ fn manual() -> @help.Help[Command] {
       #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
       #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
-      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, read the diff of the whole, run the whole test suite or gate once, and `ringmaster stop --all`. Push only what is green, and only if the person asked for a push.
+      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, read the diff of the whole, run the whole test suite or gate once (beside the build, when the person wants to try the result: see below), and `ringmaster stop --all`. Push or release only what is green, and only if the person asked for it.
+      #|
+      #|When the person wants to try the result, they wait for the build alone, never for the tests:
+      #|
+      #|- Build it at once, and run the whole suite on the same commit at the same time. Where the host has a queue for heavy commands, put both through it: it decides whether they fit side by side.
+      #|- Build from a commit, in a copy of its own (`git archive` gives one), not in the directory the workers edit: their half-made edits stay out, and the person knows which commit they try.
+      #|- Hand the build over as soon as it is ready, saying its version and commit, and which checks have passed, which still run and which failed. Call it tested only once all of them have passed.
+      #|- When a check fails afterwards, tell the person at once whether it touches what they are trying, fix it, and build again. The fix is new code, so the suite runs again beside that build; on the same code it runs once.
+      #|- Only the trying goes ahead of the tests: a push or a release waits for them, as step 4 says.
       #|
       #|For more tasks than run at once, or some that need others first, `ringmaster plan` queues them all, and `wait` starts each in its turn. When the person has left you to it, do not stop for them:
       #|

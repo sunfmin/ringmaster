@@ -388,7 +388,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|RULES, all of them for speed
     $|- Any worker may edit any file its task needs. Make small exact edits, and reread the lines right before each. Never overwrite, restore or reformat a whole file.
     $|- Fit in with another's edit that meets yours; ask the director only when the two contradict.
-    $|- Run only the tests of what you changed. Never the full suite, never a gate, lint-all or release build: the director runs those once at the end.
+    $|- Run only the tests of what you changed. Never the full suite, never a gate, lint-all or release build: the director runs those.
     $|- A build error in another's lines is a half-done edit. Do not fix it: wait a minute and try once more, then finish yours, and say so in your report.
     $|- Edit in this directory, \{worker.dir}, where all the crew does: make no worktree, clone or copy of it to work in, though the task says to.
     $|- Delete nothing outside your task.
