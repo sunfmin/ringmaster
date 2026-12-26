@@ -1,0 +1,10 @@
+{
+  "tree": "4b59e380956b2ac06306ed175821dc85b34e2210+63d4c84a8e95e423",
+  "lines": 75,
+  "serves": "the owner's request, no issue: simplify ringmaster's help without losing information",
+  "considered": "the existing help text, moved rather than rewritten; the refusal table and the automatic Repeatable line, both reused; command text deleted wherever a topic now holds it",
+  "reviewer": "claude-code:d9fd6a04-c58b-4b90-a287-91f4926725f9/subagent-a6e5eb4820eb1f58d:claude-opus-5-6",
+  "author": "claude-code:d9fd6a04-c58b-4b90-a287-91f4926725f9:claude-opus-5-6",
+  "cut": "in cmd/main/main.mbt: (1) the index paragraph pointing at try-build; (2) try-build's last bullet, which step 4 says; (3) the index's line to read a command's --help first; (4) the error:/fix: format in the index; (5) the retry advice of exited, the same as limited's",
+  "answer": "cut 2, 4 and 5; kept 1, as it says when to read the topic, and 3, as tide-cli help manual requires the tool's own text to send the reader to a command's --help"
+}
