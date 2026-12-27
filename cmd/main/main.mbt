@@ -684,7 +684,7 @@ fn manual() -> @help.Help[Command] {
       (
         #|When the person wants to try the result, they wait for the build alone, never for the tests.
         #|
-        #|- Build it at once, and run the whole suite on the same commit at the same time. Where the host has a queue for heavy commands, put both through it: it decides whether they fit side by side.
+        #|- Build it at once and run the gate once on the same commit alongside the build.
         #|- Build from a commit, in a copy of its own (`git archive` gives one), not in the directory the workers edit: their half-made edits stay out, and the person knows which commit they try.
         #|- Hand the build over as soon as it is ready, saying its version and commit, and which checks have passed, which still run and which failed. Call it tested only once all of them have passed.
         #|- When a check fails afterwards, tell the person at once whether it touches what they are trying, fix it, and build again. The fix is new code, so the suite runs again beside that build; on the same code it runs once.
