@@ -239,6 +239,34 @@ async test "list folds only closed reports into one last line unless asked for a
 }
 
 ///|
+async test "a report survives closing its pane in Rex, and a Rex outage leaves it open" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.\n\n=== db\n\nMigrate.") |> ignore
+    env.ok(["done", "api", "--result", "Built."]) |> ignore
+    env.ok(["done", "db", "--result", "Migrated."]) |> ignore
+    @fs.write_text("\{env.standin}/rex.fail", "temporarily unavailable")
+    assert_eq(env.ok(["list"])["closed"], Json::number(0))
+    @fs.remove("\{env.standin}/rex.fail")
+    @fs.remove("\{env.standin}/block:1.status")
+    let answer = env.ok(["wait"])
+    assert_eq(states(answer, "events"), ["api:done", "db:done"])
+    let api = as_obj(obj_arr(answer, "events")[0])
+    assert_eq(obj_str(api, "result"), "Built.")
+    assert_eq(obj_str(api, "block"), "")
+    assert_eq(obj_str(answer, "stop_command"), "ringmaster stop --worker 2")
+    let listed = env.ok(["list"])
+    assert_eq(states(listed, "workers"), ["db:done"])
+    assert_eq(listed["closed"], Json::number(1))
+    assert_false(env.calls().contains("rex block close"))
+    @fs.remove("\{env.standin}/block:2.status")
+    let shown = env.words(["show", "db"])
+    assert_false(shown.contains("awaiting review"), msg=shown)
+    assert_true(shown.contains("Migrated."), msg=shown)
+    assert_false(env.ok(["wait"]).contains("stop_command"))
+  })
+}
+
+///|
 async test "an open report awaits review from its latest report, including in a version 6 store" {
   with_crew(env => {
     let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())

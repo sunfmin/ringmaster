@@ -863,6 +863,11 @@ const MUTE : Int64 = 30000
 /// another engine at a limit; else records the news for its director.
 async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
   let id = worker.id
+  if worker.state == "done" && missing(worker.block) {
+    self.set(id, "block = ''", [], when="state = 'done' AND block != ''")
+    |> ignore
+    return
+  }
   // The process that was opening its pane was killed.
   if worker.state == "starting" && now() - worker.started_at > MUTE {
     self.news(id, "exited", from="state = 'starting'")
@@ -994,8 +999,20 @@ async fn Crew::answer(
 /// Tends each of `workers` at once. One whose pane goes away meanwhile stops
 /// no other: the next look finds it gone.
 async fn Crew::tend_all(self : Crew, workers : Array[Worker]) -> Unit {
+  // One layout read per poll covers every visible report.
+  let visible = if workers.any(w => w.state == "done" && w.block != "") {
+    tabs() catch {
+      error => if @async.is_being_cancelled() { raise error } else { [] }
+    }
+  } else {
+    []
+  }
   @async.with_task_group(group => {
     for worker in workers {
+      if worker.state == "done" &&
+        (worker.block == "" || visible.any(tab => tab.1.contains(worker.block))) {
+        continue
+      }
       group.spawn_bg(() => {
         self.tend(worker) catch {
           error => if @async.is_being_cancelled() { raise error }

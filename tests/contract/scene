@@ -12,7 +12,7 @@ here=$PWD
 export STANDIN_DIR="$here/standin"
 mkdir -p "$STANDIN_DIR"
 
-# Whether a call passes: ringmaster tells 0 from the rest, and no more.
+# Whether a call passes. A missing pane's status is checked separately.
 passes() {
   said=$1
   shift
@@ -45,7 +45,9 @@ panes)
   passes key "$program" send-key -b "$first" enter
   passes capture "$program" capture -b "$first" --trim
   passes close "$program" block close "$second"
-  for call in "capture -b $second --trim" "block call -b $second size" \
+  "$program" block call -b "$second" size >/dev/null 2>&1
+  echo "closed, size status: $?"
+  for call in "capture -b $second --trim" \
     "block rename $second x" "send-key -b $second enter" "block close $second" \
     "split -b $second --split=right --focus=false --json -- cat"; do
     # shellcheck disable=SC2086 # the words of one call

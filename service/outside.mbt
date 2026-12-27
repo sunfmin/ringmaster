@@ -180,28 +180,32 @@ async fn open_pane(
 }
 
 ///|
-/// Runs `rex` on `args`, which name the worker's pane `block`; `None` when
-/// the pane is gone. The one way to a worker's pane: Rex takes an empty name
+/// Runs `rex` on the worker's pane. Rex takes an empty name
 /// for the caller's own pane, the director's, which no command may touch.
 async fn on_pane(
   block : String,
   args : Array[String],
   input? : String,
-) -> String? {
+) -> Said? {
   if block == "" || block == director() {
     return None
   }
-  match run("rex", args, input?) {
-    Some({ code: 0, out, .. }) => Some(out)
-    _ => None
-  }
+  run("rex", args, input?)
+}
+
+///|
+/// Only Rex's not-found response confirms closure. The server can be down,
+/// or a live pane can be outside the director's current session.
+async fn missing(block : String) -> Bool {
+  on_pane(block, ["block", "call", "-b", block, "size"])
+  is Some({ code: 3, .. })
 }
 
 ///|
 /// What `block`'s method `name` answers; `None` when the pane is gone.
 async fn call(block : String, name : String) -> Json? {
   match on_pane(block, ["block", "call", "-b", block, name]) {
-    Some(out) => Some(@json.parse(out)) catch { _ => None }
+    Some({ code: 0, out, .. }) => Some(@json.parse(out)) catch { _ => None }
     _ => None
   }
 }
@@ -210,8 +214,8 @@ async fn call(block : String, name : String) -> Json? {
 /// The text on `block`'s screen; empty when the pane is gone.
 async fn screen(block : String) -> String {
   match on_pane(block, ["capture", "-b", block, "--trim"]) {
-    Some(out) => out
-    None => ""
+    Some({ code: 0, out, .. }) => out
+    _ => ""
   }
 }
 
@@ -228,8 +232,8 @@ async fn press(block : String, keys : Array[String]) -> Unit {
 /// Types `text` in `block` as one paste, then Enter.
 async fn paste(block : String, text : String) -> Unit {
   match on_pane(block, ["send", "-b", block], input=@crew.pasted(text)) {
-    Some(_) => ()
-    None =>
+    Some({ code: 0, .. }) => ()
+    _ =>
       raise Refuse(
         NoRex,
         message="the pane `\{block}` takes no text: it is closed",
