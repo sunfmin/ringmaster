@@ -322,6 +322,29 @@ async test "a report survives closing its pane in Rex, and a Rex outage leaves i
 }
 
 ///|
+async test "an open report with no run end says nothing about its age" {
+  with_crew(env => {
+    let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())
+    store.write(dry_run=false, tx => {
+      tx.execute(
+        "INSERT INTO workers (director, crew, name, engine, dir, block, files, task, state, result, started_at) VALUES ('block:0', 'shop', 'api', 'codex', '.', 'block:1', '[]', 'Build', 'done', 'Ready', 1)",
+        [],
+      )
+    })
+    |> ignore
+    store.close()
+    env.set_status("block:1", "idle")
+    assert_eq(
+      env.words(["list"]),
+      "worker 1 \"api\": awaiting review (pane open), on codex",
+    )
+    let worker = env.listed("api")
+    assert_eq(worker["reported_at"], Json::null())
+    assert_false(worker.contains("report_age_seconds"))
+  })
+}
+
+///|
 async test "a version 6 store uses only the last run end for the report age" {
   with_crew(env => {
     let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())
@@ -484,27 +507,52 @@ async test "wait ends with all the open reports and a stop command, even on time
 }
 
 ///|
+/// Run an action after Rex creates the pane but before it answers start.
+async fn CrewEnv::while_opening(self : CrewEnv, action : String) -> CrewEnv {
+  let bin = "\{self.standin}/bin"
+  let real = @fs.realpath("tests/standins/rex")
+  @fs.mkdir(bin)
+  @fs.write_text(
+    "\{bin}/rex",
+    (
+      $|#!/bin/sh
+      $|set -e
+      $|'\{real}' "$@"
+      $|if [ "$1 $2" = 'window new' ]; then
+      $|  \{action}
+      $|fi
+    ),
+    create_mode=CreateOrTruncate,
+    permission=0o755,
+  )
+  { ..self, path: "\{bin}:\{self.path}", }
+}
+
+///|
+async test "stop while Rex opens a pane closes it and leaves the worker stopped" {
+  with_crew(env => {
+    let stop =
+      $|'\{env.exe}' stop --worker 1 --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/stopped"
+    let env = env.while_opening(stop)
+    let started = env.ok([
+      "start", "--crew", "shop", "--name", "fast", "--task", "Work.",
+    ])
+    let stopped = parse_obj(env.read_opt("stopped"))
+    assert_eq(obj_arr(stopped, "stopped"), [Json::string("1")])
+    assert_eq(obj_str(started, "state"), "stopped")
+    assert_false(started.contains("tab"))
+    assert_false(env.block_exists("block:1"))
+    assert_true(env.calls().contains("rex block close block:1"))
+  })
+}
+
+///|
 async test "a worker reporting before Rex answers start keeps its pane and one event" {
   with_crew(env => {
-    let bin = "\{env.standin}/bin"
-    let real = @fs.realpath("tests/standins/rex")
-    @fs.mkdir(bin)
-    // Hold Rex's reply while the new pane reports and its director reads it.
-    @fs.write_text(
-      "\{bin}/rex",
-      (
-        $|#!/bin/sh
-        $|set -e
-        $|'\{real}' "$@"
-        $|if [ "$1 $2" = 'window new' ]; then
-        $|  REX_BLOCK=block:1 '\{env.exe}' done 1 --result Ready --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/done"
-        $|  '\{env.exe}' wait --timeout 0 --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/wait"
-        $|fi
-      ),
-      create_mode=CreateOrTruncate,
-      permission=0o755,
-    )
-    let env = { ..env, path: "\{bin}:\{env.path}", }
+    let report =
+      $|REX_BLOCK=block:1 '\{env.exe}' done 1 --result Ready --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/done"
+      $|'\{env.exe}' wait --timeout 0 --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/wait"
+    let env = env.while_opening(report)
     let started = env.ok([
       "start", "--crew", "shop", "--name", "fast", "--task", "Report.",
     ])
@@ -732,7 +780,10 @@ async test "wait restarts a limited worker on the next pick" {
     assert_eq(obj_str(ev, "state"), "done")
     assert_eq(obj_str(ev, "result"), "finished on agy")
     assert_false(env.block_exists("block:1"))
+    assert_true(env.block_exists("block:2"))
     let calls = env.calls()
+    assert_true(calls.contains("rex block close block:1\n"), msg=calls)
+    assert_false(calls.contains("rex block close block:2"), msg=calls)
     assert_true(calls.contains("stablehand limit codex-1"), msg=calls)
     assert_true(
       calls.contains("stablehand run --account agy-1 -- agy"),
@@ -746,6 +797,13 @@ async test "a crew fills holes in earlier tabs without splitting the full last t
   with_crew(env => {
     let tasks = Array::makei(12, i => "=== w\{i + 1}\n\nWork.")
     env.planned(tasks.join("\n\n")) |> ignore
+    let calls = env.calls()
+    for id in [1, 5, 9] {
+      assert_true(
+        calls.contains("rex block rename block:\{id} w\{id}\n"),
+        msg=calls,
+      )
+    }
     for i in 0..<12 {
       assert_eq(env.read_opt("block:\{i + 1}.window"), "window:\{i / 4 + 1}")
     }
@@ -879,6 +937,12 @@ async test "stop --all closes panes" {
     let calls = env.calls()
     assert_true(calls.contains("rex block close block:1"), msg=calls)
     assert_true(calls.contains("rex block close block:2"), msg=calls)
+
+    let before = env.ok(["changes"])
+    let again = env.ok(["stop", "--worker", "1"])
+    assert_eq(obj_arr(again, "stopped"), [])
+    assert_eq(env.calls(), calls)
+    assert_eq(env.ok(["changes"]), before)
 
     let (code, out, err) = env.run(["list"])
     assert_eq((code, err), (0, ""))
