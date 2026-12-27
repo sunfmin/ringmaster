@@ -299,6 +299,62 @@ async test "an open report awaits review from its latest report, including in a 
 }
 
 ///|
+async test "wait ends with all the open reports and a stop command, even on timeout" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.\n\n=== db\n\nMigrate.\n\n=== ui\n\nDraw.")
+    |> ignore
+    env.ok(["done", "api", "--result", "First report"]) |> ignore
+    let words = env.words(["wait"])
+    assert_true(words.contains("First report"), msg=words)
+    assert_true(
+      words.has_suffix("worker 1 \"api\"\nringmaster stop --worker 1"),
+      msg=words,
+    )
+    env.ok(["done", "db", "--result", "Next report"]) |> ignore
+    let stop = "ringmaster stop --worker 1 --worker 2"
+    let end = "worker 1 \"api\", worker 2 \"db\"\n\{stop}"
+    let words = env.words(["wait", "--worker", "db"])
+    assert_true(words.contains("Next report"), msg=words)
+    assert_false(words.contains("First report"), msg=words)
+    assert_true(words.has_suffix(end), msg=words)
+    let words = env.words(["wait", "--all", "--timeout", "0"], exit=19)
+    assert_true(words.has_prefix("no news") && words.has_suffix(end), msg=words)
+    let json = env.ok(["wait", "--worker", "api"])
+    assert_eq(obj_arr(json, "events"), [])
+    assert_eq(obj_str(json, "stop_command"), stop)
+    let review : Json = [
+      { "worker": "1", "name": "api" },
+      { "worker": "2", "name": "db" },
+    ]
+    assert_eq(json["awaiting_review"], review)
+    assert_false(env.calls().contains("rex block close"))
+    // An explicit store different from the shell's must travel with the
+    // command, even when its path needs quoting.
+    let db = "\{env.standin}/owner's store"
+    let other = { ..env, db, }
+    other.ok(["start", "--crew", "other", "--name", "api", "--task", "Check"])
+    |> ignore
+    other.ok(["done", "1", "--result", "OK"]) |> ignore
+    let answer = env.ok(["wait", "--db", db])
+    assert_eq(
+      obj_str(answer, "stop_command"),
+      "ringmaster stop --worker 1 --db '\{env.standin}/owner'\\''s store'",
+    )
+    env.ok(["tell", "api", "--text", "Check it again."]) |> ignore
+    env.ok(["stop", "--worker", "db"]) |> ignore
+    env.ok(["ask", "ui", "--question", "Red?"]) |> ignore
+    let words = env.words(["wait"])
+    assert_true(words.contains("Red?"), msg=words)
+    assert_false(words.contains("ringmaster stop"), msg=words)
+    let json = env.ok(["wait", "--worker", "ui"])
+    assert_eq(obj_arr(json, "awaiting_review"), [])
+    assert_false(json.contains("stop_command"))
+    assert_true(env.block_exists("block:1"))
+    assert_false(env.block_exists("block:2"))
+  })
+}
+
+///|
 async test "done then wait tells the event once" {
   with_crew(env => {
     let (code, _, err) = env.run([

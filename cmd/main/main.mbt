@@ -195,12 +195,14 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|Answers each worker with news and its report whole, then who still works. With none at work and none that can start, it answers at once, naming the queued ones and what each waits for. With no quota left on any engine and none at work, it is refused `no_engine`; the tasks stay queued. A wait that times out answers `no news`, exit 19.
           #|
-          #|What to do on each state it answers: [states](help:states).
+          #|Each answer ends with all your workers awaiting review and the exact `ringmaster stop --worker …` command to close their panes. Even a timeout includes them. Read each report first. You can still use `ringmaster tell` for follow-up. A report never closes a pane.
+          #|
+          #|In JSON, `awaiting_review` lists their ids and names. With none open the list is empty and `stop_command` is absent. See [states](help:states) for what to do next.
         ),
         args=[
           @help.Arg::option(
             "worker",
-            help="Only this worker, by id or name. All of yours when not given.",
+            help="Wait for news from this worker, by id or name. The closing command still covers all your workers awaiting review.",
             value_name="WORKER",
             field=List(Text),
             repeatable=true,

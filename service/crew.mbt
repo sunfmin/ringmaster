@@ -341,7 +341,13 @@ fn Crew::unlock(self : Crew) -> Unit {
 fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
   let binary = @env.args()[0]
   let binary = if binary.contains("/") { binary } else { @core.binary }
-  "\{binary} \{verb} \{id} --db '\{self.db}'"
+  "\{binary} \{verb} \{id} \{self.db_option()}"
+}
+
+///|
+fn Crew::db_option(self : Crew) -> String {
+  let path = self.db.replace_all(old="'", new="'\\''")
+  "--db '\{path}'"
 }
 
 ///|
@@ -1105,6 +1111,26 @@ async fn Crew::wait(
       if news.events.any(w => w.state == "limited") {
         json["engines"] = Json::array(self.engines())
       }
+      json["awaiting_review"] = Json::array(
+        news.review.map(w => {
+          "worker": Json::string(w.id.to_string()),
+          "name": Json::string(w.name),
+        }),
+      )
+      if !news.review.is_empty() {
+        let args = news.review.map(w => "--worker \{w.id}")
+        let db = @db.path(
+          @env.get_env_var("RINGMASTER_DB").unwrap_or(""),
+          name=@core.binary,
+          env=@env.get_env_vars(),
+        )
+        if self.db != db {
+          args.push(self.db_option())
+        }
+        json["stop_command"] = Json::string(
+          "\{@core.binary} stop \{args.join(" ")}",
+        )
+      }
       return if timed_out {
         TimedOut(json=Json::object(json).stringify())
       } else {
@@ -1116,12 +1142,13 @@ async fn Crew::wait(
 }
 
 ///|
-/// What a `wait` tells: those with news, those at work, those queued, and
-/// whether anything goes on.
+/// What a `wait` tells from one snapshot, including open reports already
+/// heard on an earlier wait.
 priv struct News {
   events : Array[Worker]
   working : Array[Worker]
   queued : Array[Worker]
+  review : Array[Worker]
   live : Bool
 }
 
@@ -1163,7 +1190,10 @@ fn Crew::news_of(
     for worker in events {
       tx.execute("UPDATE workers SET told = 1 WHERE id = ?", [Int64(worker.id)])
     }
-    Some({ events, working, queued, live, })
+    // The reminder is for all of this director's open reports, even when
+    // only one worker's news was requested. Reading it consumes no event.
+    let review = read("state = 'done' AND block != ''")
+    Some({ events, working, queued, review, live, })
   })
   news
 }

@@ -21,9 +21,10 @@ ringmaster wait
 # Reply to a worker that called `ringmaster ask`
 ringmaster tell parser --text "Yes, reject duplicate keys."
 
-# Wait until every remaining worker finishes, then close all panes
+# Wait for everyone, handling any questions, then review the reports
 ringmaster wait --all
-ringmaster stop --all
+# When both are finished and you need no follow-up
+ringmaster stop --worker parser --worker cli
 ```
 
 To queue many tasks with what each comes after, and leave them to run, use `ringmaster plan`; `ringmaster engines` shows which engine has quota to choose from, and `ringmaster stats` how long each took and how many tokens it used on tasks of a kind.
@@ -31,6 +32,8 @@ To queue many tasks with what each comes after, and leave them to run, use `ring
 It needs Rex and at least one engine. `stablehand` is optional: with it, workers run on any of several accounts and their quota is known; without it, or for an engine it keeps no account of, on the engine's own login.
 
 Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
+
+`ringmaster wait` delivers each report once. While any finished worker still has a pane, each answer ends with their names and the exact command to close those panes. You can send a worker back with `ringmaster tell` until you explicitly stop it.
 
 ## Use
 

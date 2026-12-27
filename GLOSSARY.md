@@ -6,7 +6,7 @@
 - **Worker**: One interactive `codex`, `agy`, or `claude` session, launched through `stablehand` where there is one, tracked by numeric id, name, account, main files, and state (`working`, `done`, `asking`, `blocked`, `silent`, `exited`, `limited`, `stopped`, or `queued`).
 - A worker **awaiting review** has reported and still has a pane for follow-up. It counts as `done` for dependencies and JSON, just like a worker whose report the director has read and whose pane is closed.
 - **Pane**: A Rex block in the crew's tab hosting one worker's terminal session, created by `rex window new` or `rex split` and removed by `rex block close`.
-- **Event**: A worker update surfaced once by `ringmaster wait`, such as reporting `done`, asking via `ask`, going silent, hitting a usage limit, becoming blocked, or exiting.
+- An **event** is a worker update delivered once by `ringmaster wait`, such as reporting `done`, asking via `ask`, going silent, hitting a usage limit, becoming blocked, or exiting. The reminder of open reports and the command to close them repeat on each answer.
 - **Brief**: The prompt passed to a worker on startup (`--task` or `--task-file`), with any `--file` paths it is mainly responsible for, no fence, and the rules of the crew: any worker may edit any file its task needs, and each commits its own work.
 - **Plan**: Tasks given to `ringmaster plan` at once, each naming those it comes **after**; the store is its only copy once queued.
 - **Queued**: A task with no pane yet, started by a running `wait` as soon as all it comes after are `done`.

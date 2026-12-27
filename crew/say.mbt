@@ -100,6 +100,12 @@ fn waited(events : Array[Json], answer : Json) -> String {
   if list(answer, "queued") is Some([_, ..] as queued) {
     parts.push("queued:\n" + queued.map(line).join("\n"))
   }
+  if list(answer, "awaiting_review") is Some([_, ..] as review) {
+    let names = review.map(title).join(", ")
+    parts.push(
+      "To close after review: \{names}\n\{text(answer, "stop_command")}",
+    )
+  }
   parts.join("\n\n")
 }
 
