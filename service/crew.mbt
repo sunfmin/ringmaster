@@ -101,7 +101,8 @@ fn Worker::json(self : Worker) -> Json {
 fn Crew::json(self : Crew, worker : Worker) -> Json raise {
   let json = worker.fields()
   if worker.state == "done" && worker.reported_at is Some(at) {
-    json["report_age_seconds"] = report_age(at)
+    let age = (now() - at).max(0L) / 1000L
+    json["report_age_seconds"] = Json::number(age.to_double())
   }
   if worker.state == "queued" {
     json["waits_for"] = Json::array(
@@ -112,11 +113,6 @@ fn Crew::json(self : Crew, worker : Worker) -> Json raise {
     )
   }
   Json::object(json)
-}
-
-///|
-fn report_age(at : Int64) -> Json {
-  Json::number(((now() - at).max(0L) / 1000L).to_double())
 }
 
 ///|

@@ -21,6 +21,28 @@ async fn CrewEnv::record(self : CrewEnv, input : Int32) -> Unit {
 }
 
 ///|
+async test "after done then ask, list says asking and stats keeps the run done" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.") |> ignore
+    let done = env.ok(["done", "api", "--result", "Ready"])
+    assert_true(done.get("reported_at") is Some(Number(_, ..)))
+    let asked = env.ok(["ask", "api", "--question", "One more?"])
+    assert_eq(asked["reported_at"], Json::null())
+    assert_false(asked.contains("report_age_seconds"))
+    let listed = env.words(["list"])
+    assert_true(listed.contains("worker 1 \"api\": asking,"), msg=listed)
+    let stats = env.words(["stats", "--crew", "shop"])
+    assert_true(stats.contains("worker 1 \"api\": done,"), msg=stats)
+    assert_false(stats.contains("awaiting review"), msg=stats)
+    let answer = env.ok(["stats", "--crew", "shop"])
+    let run = as_obj(obj_arr(answer, "runs")[0])
+    assert_eq(obj_str(run, "outcome"), "done")
+    assert_false(run.contains("block"))
+    assert_false(run.contains("report_age_seconds"))
+  })
+}
+
+///|
 async test "each run keeps its time at work and its tokens, and stats compares them by kind" {
   with_crew(env => {
     env.set_picks("codex codex-1\n")
@@ -45,14 +67,18 @@ async test "each run keeps its time at work and its tokens, and stats compares t
     assert_eq(code, 0, msg=out)
     let (code, out, _) = env.run(["wait", "--timeout", "10"])
     assert_eq(code, 0, msg=out)
-    let told = as_obj(as_obj(obj_arr(parse_obj(out), "events")[0])["run"])
+    let event = as_obj(obj_arr(parse_obj(out), "events")[0])
+    assert_eq(obj_str(event, "block"), "block:1")
+    assert_true(event.get("report_age_seconds") is Some(Number(_, ..)))
+    let told = as_obj(event["run"])
     assert_eq(obj_str(told, "model"), "gpt-9")
     assert_eq(obj_str(told, "worker"), "1")
-    assert_eq(obj_str(told, "block"), "block:1")
+    assert_false(told.contains("block"))
+    assert_false(told.contains("report_age_seconds"))
     assert_eq(told["run"], Json::number(1))
     assert_eq(obj_str(told, "crew"), "login page")
     assert_eq(obj_str(told, "account"), "codex-1")
-    for key in ["queued_at", "started_at", "ended_at", "report_age_seconds"] {
+    for key in ["queued_at", "started_at", "ended_at"] {
       assert_true(told.get(key) is Some(Number(_, ..)), msg=key)
     }
     let (code, out, _) = env.run(["stats", "--crew", "login page"])
@@ -82,8 +108,6 @@ async test "each run keeps its time at work and its tokens, and stats compares t
     let closed = as_obj(as_obj(obj_arr(log, "workers")[0])["run"])
     assert_false(closed.contains("block"))
     assert_false(closed.contains("report_age_seconds"))
-    told.remove("block")
-    told.remove("report_age_seconds")
     assert_eq(Json::object(closed), Json::object(told))
   })
 }

@@ -154,8 +154,8 @@ fn string(json : Json) -> String {
 ///|
 /// An open pane can still take another task. Both kinds of report are
 /// `done` for dependencies and JSON readers.
-fn state(worker : Json, key~ : String = "state") -> String {
-  let state = text(worker, key)
+fn state(worker : Json) -> String {
+  let state = text(worker, "state")
   guard state == "done" && text(worker, "block") != "" else { return state }
   let ago = if worker is { "report_age_seconds": Number(_, ..), .. } {
     ", reported \{duration(count(worker, "report_age_seconds"))} ago"
@@ -225,7 +225,7 @@ fn stats(rows : Array[Json], answer : Json) -> String {
     for run in runs {
       work += count(run, "seconds")
       tokens += new_tokens(run)
-      lines.push("\{title(run)}: \{state(run, key="outcome")}, \{took(run)}")
+      lines.push("\{title(run)}: \{text(run, "outcome")}, \{took(run)}")
     }
     lines.push("")
     lines.push(

@@ -300,20 +300,16 @@ async test "an open report awaits review from its latest report, including in a 
     store.close()
     env.set_status("block:1", "idle")
     for
-      args in [
-        ["list"],
-        ["list", "--all"],
-        ["show", "api"],
-        ["log"],
-        ["wait"],
-        ["stats", "--crew", "shop"],
-      ] {
+      args in [["list"], ["list", "--all"], ["show", "api"], ["log"], ["wait"]] {
       let words = env.words(args)
       assert_true(
         words.contains("awaiting review (pane open, reported 1h 30m ago)"),
         msg=words,
       )
     }
+    let stats = env.words(["stats", "--crew", "shop"])
+    assert_true(stats.contains("worker 1 \"api\": done,"), msg=stats)
+    assert_false(stats.contains("awaiting review"), msg=stats)
     let log = env.ok(["log"])
     assert_eq(states(log, "workers"), ["api:done", "db:done"])
     let api = as_obj(obj_arr(log, "workers")[0])

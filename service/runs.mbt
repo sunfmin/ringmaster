@@ -189,19 +189,12 @@ async fn found(args : Array[String]) -> Array[String] {
 
 ///|
 /// Runs, edits and answers use their selected column names as JSON keys.
-/// Worker ids are strings. Only a run awaiting review shows a pane and age.
+/// Worker ids are strings.
 fn history(row : @moondb.Row) -> Json raise {
   let fields : Map[String, Json] = Map([])
-  let review = row.by_name("outcome") is Some(Text("done")) &&
-    row.text_by("block") != ""
   for i, key in row.columns {
     match (key, row.values[i]) {
       ("worker", _) => fields[key] = Json::string(row.int64(i).to_string())
-      ("block", _) if !review => ()
-      ("reported_at", value) =>
-        if review && !value.is_null() {
-          fields["report_age_seconds"] = report_age(row.int64(i))
-        }
       (_, Null) => fields[key] = Json::null()
       (_, Text(text)) => fields[key] = Json::string(text)
       _ => fields[key] = Json::number(row.int64(i).to_double())
@@ -222,7 +215,7 @@ fn Crew::runs(
     .query(
       "SELECT runs.id AS run, worker, name, kind, runs.engine, COALESCE(runs.model, asked) AS model, effort, runs.account, outcome, rounds, " +
       "(working_ms + CASE WHEN outcome = 'working' THEN \{now()} - resumed_at ELSE 0 END + 500) / 1000 AS seconds, " +
-      "calls, input, cached, written, output, runs.started_at, ended_at, created_at AS queued_at, crew, block, reported_at " +
+      "calls, input, cached, written, output, runs.started_at, ended_at, created_at AS queued_at, crew " +
       "FROM runs JOIN workers ON workers.id = worker WHERE \{holds} ORDER BY runs.id",
       params,
     )
