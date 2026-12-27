@@ -81,4 +81,12 @@ pub let migrations : Array[String] = [
     #|  at INTEGER NOT NULL
     #|);
   ),
+  // The latest report can come after the run stopped counting work.
+  // Before this step, the end of the last run is the best time we have.
+  (
+    #|ALTER TABLE workers ADD COLUMN reported_at INTEGER;
+    #|UPDATE workers SET reported_at = (
+    #|  SELECT ended_at FROM runs WHERE worker = workers.id ORDER BY id DESC LIMIT 1
+    #|) WHERE state = 'done';
+  ),
 ]

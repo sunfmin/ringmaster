@@ -239,6 +239,66 @@ async test "list folds only closed reports into one last line unless asked for a
 }
 
 ///|
+async test "an open report awaits review from its latest report, including in a version 6 store" {
+  with_crew(env => {
+    let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())
+    let at = @env.now().reinterpret_as_int64() - 5410000L
+    store.write(dry_run=false, tx => {
+      tx.execute(
+        "INSERT INTO workers (director, crew, name, engine, dir, block, files, task, state, result, started_at) VALUES ('block:0', 'shop', 'api', 'codex', '.', 'block:1', '[]', 'Build it', 'done', 'Built it', 1), ('block:0', 'shop', 'db', 'codex', '.', '', '[]', 'Migrate', 'done', 'Migrated', 1)",
+        [],
+      )
+      tx.execute(
+        "INSERT INTO runs (worker, engine, started_at, resumed_at, ended_at, outcome) VALUES (1, 'codex', 1, 1, ?, 'done')",
+        [Int64(at)],
+      )
+    })
+    |> ignore
+    store.close()
+    env.set_status("block:1", "idle")
+    for
+      args in [
+        ["list"],
+        ["list", "--all"],
+        ["show", "api"],
+        ["log"],
+        ["wait"],
+        ["stats", "--crew", "shop"],
+      ] {
+      let words = env.words(args)
+      assert_true(
+        words.contains("awaiting review (pane open, reported 1h 30m ago)"),
+        msg=words,
+      )
+    }
+    let log = env.ok(["log"])
+    assert_eq(states(log, "workers"), ["api:done", "db:done"])
+    let api = as_obj(obj_arr(log, "workers")[0])
+    assert_eq(api["reported_at"], Json::number(at.to_double()))
+    assert_eq(obj_str(api, "result"), "Built it")
+    assert_eq(obj_str(as_obj(obj_arr(log, "workers")[1]), "result"), "Migrated")
+    let words = env.words(["done", "1", "--result", "Revised"])
+    assert_true(
+      words.contains("awaiting review (pane open, reported "),
+      msg=words,
+    )
+    assert_true(words.contains("s ago)"), msg=words)
+    let refusal = env.words(["retry", "1"], exit=2)
+    assert_true(refusal.contains("awaiting review"), msg=refusal)
+    let working = env.ok(["tell", "api", "--text", "One more check"])
+    assert_eq(obj_str(working, "state"), "working")
+    assert_eq(working["reported_at"], Json::null())
+    assert_false(working.contains("report_age_seconds"))
+    env.ok(["done", "1", "--result", "Revised and checked"]) |> ignore
+    env.ok(["stop", "--worker", "1"]) |> ignore
+    let words = env.words(["log"])
+    assert_true(words.contains("worker 1 \"api\": done,"), msg=words)
+    assert_true(words.contains("Revised and checked"), msg=words)
+    assert_false(words.contains("awaiting review"), msg=words)
+  })
+}
+
+///|
 async test "done then wait tells the event once" {
   with_crew(env => {
     let (code, _, err) = env.run([

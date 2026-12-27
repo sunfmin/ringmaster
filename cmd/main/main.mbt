@@ -252,7 +252,7 @@ impl @help.Command for Command with fn help(self) {
         "list",
         group=by_the_agent,
         text=(
-          #|Lists unfinished tasks, what each queued task waits for and workers that reported with a pane still open. The last line counts and names those done with their panes closed.
+          #|Lists unfinished tasks and what each queued task waits for. `awaiting review` marks an open pane and says how long ago its worker reported. The last line counts and names those done with their panes closed.
           #|
           #|With `--json`, `workers` holds the same individual rows. For workers done with panes closed, `closed` is the count and `closed_names` lists the names. Use `list --all --json` for every row.
           #|
@@ -290,7 +290,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Closes the panes of workers, ending their engines; what they edited stays.
           #|
-          #|One that was `done` stays done, so what comes after it still starts; a queued one never starts.
+          #|Closing a pane marked `awaiting review` leaves its task `done`, so what comes after it still starts. Stopping a queued task prevents it starting.
           #|
           #|When all have reported: finish the work as step 4 of `ringmaster --help` says, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
         ),
@@ -663,7 +663,8 @@ fn manual() -> @help.Help[Command] {
         #|
         #|- `working`: It is at its task. Nothing to do.
         #|- `queued`: It waits for others (`--after`, or `ringmaster plan`). A running `wait` starts it.
-        #|- `done`: It reported. Read its report; give it more with `tell`, or leave it. When the report says a commit holds another worker's edits, `tell` that worker at once, so it commits the rest soon.
+        #|- `awaiting review` means the worker reported and its pane is open. Read the report, then give it more with `tell` or close its pane with `stop --worker`. If a commit holds another worker's edits, `tell` that worker at once so it commits the rest soon.
+        #|- `done` means the worker reported and its pane is closed. Both count as `done` for dependencies and in JSON. A nonempty `block` identifies an open pane. `reported_at` is in milliseconds since the epoch and `report_age_seconds` gives the age when known.
         #|- `asking`: It has a question. Answer with `tell`.
         #|- `blocked`: Its engine shows a dialog `ringmaster` does not know. Read `ringmaster show`, then `tell`, or press keys in its pane with `rex send-key`.
         #|- `silent`: It stopped with no report, though nudged. As for `blocked`.

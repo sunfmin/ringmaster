@@ -34,7 +34,7 @@ Workers report back into the same store using `ringmaster done <worker> --result
 
 ## Use
 
-`ringmaster list` shows unfinished and queued tasks and workers that reported with panes still open. It groups finished workers whose panes are closed on one line. Use `ringmaster list --all` for a row per worker in your active crews.
+`ringmaster list` shows unfinished and queued tasks. **Awaiting review** means a worker reported and its pane is open. The line shows how long ago it reported. Closed reports share one line. Use `ringmaster list --all` for a row per worker in your active crews.
 
 `ringmaster --help` is the manual, and its only copy: it lists every command, and `ringmaster <command> --help` says what one reads, writes, and answers. Every command answers in plain words (`--json` for a program); `ringmaster doctor` checks whether this machine can run it.
 

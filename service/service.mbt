@@ -84,10 +84,12 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
         let worker = crew.find(worker)
         crew.tend(worker)
         let worker = crew.get(worker.id)
-        let json = worker.fields()
-        json["task"] = Json::string(worker.task)
-        json["screen"] = Json::string(@crew.tail(screen(worker.block), 40))
-        said(Json::object(json))
+        let json = crew.json(worker)
+        if json is Object(fields) {
+          fields["task"] = Json::string(worker.task)
+          fields["screen"] = Json::string(@crew.tail(screen(worker.block), 40))
+        }
+        said(json)
       }
       Stop(worker~, all~) => crew.stop(worker, all~)
       Done(worker~, result~, result_file~) =>

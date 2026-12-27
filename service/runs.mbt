@@ -199,7 +199,7 @@ fn Crew::runs(
     .query(
       "SELECT runs.id, worker, name, kind, runs.engine, COALESCE(runs.model, asked), effort, runs.account, outcome, rounds, " +
       "(working_ms + CASE WHEN outcome = 'working' THEN \{now()} - resumed_at ELSE 0 END + 500) / 1000, " +
-      "calls, input, cached, written, output, runs.started_at, ended_at, created_at, crew " +
+      "calls, input, cached, written, output, runs.started_at, ended_at, created_at, crew, block, reported_at " +
       "FROM runs JOIN workers ON workers.id = worker WHERE \{holds} ORDER BY runs.id",
       params,
     )
@@ -218,7 +218,7 @@ fn Crew::runs(
           Json::number(row.int64(i).to_double())
         }
       }
-      let json : Json = {
+      let json : Map[String, Json] = {
         "run": number(0),
         "worker": Json::string(row.int64(1).to_string()),
         "name": text(2),
@@ -240,7 +240,13 @@ fn Crew::runs(
         "queued_at": number(18),
         "crew": text(19),
       }
-      json
+      if row.text(8) == "done" && row.text(20) != "" {
+        json["block"] = text(20)
+        if !row.is_null(21) {
+          json["report_age_seconds"] = report_age(row.int64(21))
+        }
+      }
+      Json::object(json)
     })
   })
 }

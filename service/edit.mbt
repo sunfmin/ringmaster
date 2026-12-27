@@ -50,7 +50,7 @@ async fn Crew::edit(
     let worker = self.get(id)
     raise Refuse(
       Usage,
-      message="worker \{id} (\{worker.name}) is \{worker.state}: it waits for none any more",
+      message="\{@crew.say(self.json(worker))}. It waits for none any more.",
       fix="`\{@core.binary} tell` it what to do, or `\{@core.binary} stop` it, then `edit` and `retry`",
     )
   } else {

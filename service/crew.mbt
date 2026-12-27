@@ -22,6 +22,7 @@ priv struct Worker {
   task : String
   state : String
   result : String?
+  reported_at : Int64?
   nudged : Bool
   idle_since : Int64?
   started_at : Int64
@@ -32,11 +33,12 @@ priv struct Worker {
 
 ///|
 /// The columns `worker_of` reads, in its order.
-let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind"
+let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind, reported_at"
 
 ///|
 fn worker_of(row : @moondb.Row) -> Worker raise {
   let maybe = i => if row.is_null(i) { None } else { Some(row.text(i)) }
+  let time = i => if row.is_null(i) { None } else { Some(row.int64(i)) }
   {
     id: row.int64(0),
     crew: row.text(14),
@@ -57,12 +59,9 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
     task: row.text(8),
     state: row.text(9),
     result: maybe(10),
+    reported_at: time(18),
     nudged: row.int(11) == 1,
-    idle_since: if row.is_null(12) {
-      None
-    } else {
-      Some(row.int64(12))
-    },
+    idle_since: time(12),
     started_at: row.int64(13),
   }
 }
@@ -70,12 +69,7 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
 ///|
 /// The worker's fields, as every command answers them.
 fn Worker::fields(self : Worker) -> Map[String, Json] {
-  let maybe = (text : String?) => {
-    match text {
-      Some(text) => Json::string(text)
-      None => Json::null()
-    }
-  }
+  let maybe = (text : String?) => text.map(Json::string).unwrap_or(Json::null())
   {
     "worker": Json::string(self.id.to_string()),
     "crew": Json::string(self.crew),
@@ -89,6 +83,9 @@ fn Worker::fields(self : Worker) -> Map[String, Json] {
     "state": Json::string(self.state),
     "kind": Json::string(self.kind),
     "result": maybe(self.result),
+    "reported_at": self.reported_at
+    .map(at => Json::number(at.to_double()))
+    .unwrap_or(Json::null()),
     "engines": Json::array(self.wish.map(choice => Json::string(choice.text()))),
   }
 }
@@ -103,6 +100,9 @@ fn Worker::json(self : Worker) -> Json {
 /// waits for.
 fn Crew::json(self : Crew, worker : Worker) -> Json raise {
   let json = worker.fields()
+  if worker.state == "done" && worker.reported_at is Some(at) {
+    json["report_age_seconds"] = report_age(at)
+  }
   if worker.state == "queued" {
     json["waits_for"] = Json::array(
       self
@@ -112,6 +112,11 @@ fn Crew::json(self : Crew, worker : Worker) -> Json raise {
     )
   }
   Json::object(json)
+}
+
+///|
+fn report_age(at : Int64) -> Json {
+  Json::number(((now() - at).max(0L) / 1000L).to_double())
 }
 
 ///|
@@ -710,7 +715,7 @@ async fn Crew::retry(
   guard set else {
     raise Refuse(
       Usage,
-      message="worker \{id} (\{worker.name}) is \{worker.state}: there is nothing to try again",
+      message="\{@crew.say(self.json(worker))}. There is nothing to try again.",
       fix="`\{@core.binary} tell` it more, or `\{@core.binary} stop` it first",
     )
   }
@@ -1197,7 +1202,7 @@ async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
 
 ///|
 /// Sets a worker that is told more to work again.
-let again : String = "state = 'working', result = NULL, told = 0, nudged = 0, idle_since = NULL"
+let again : String = "state = 'working', result = NULL, reported_at = NULL, told = 0, nudged = 0, idle_since = NULL"
 
 ///|
 /// Holds of a worker whose pane takes text.
@@ -1243,7 +1248,7 @@ async fn Crew::listening(self : Crew, id : Int64) -> Worker {
     if now() > until {
       raise Refuse(
         NoRex,
-        message="worker \{id} (\{worker.name}) takes no text: it is \{worker.state}, or shows a dialog",
+        message="\{@crew.say(self.json(worker))}. Its pane takes no text or shows a dialog.",
         fix="read `\{@core.binary} show \{id}`, and answer its pane with `rex send-key`",
       )
     }
@@ -1262,12 +1267,12 @@ fn Crew::report(
   let worker = self.find(name)
   let set = self.set(
     worker.id,
-    "state = ?, result = ?, told = 0",
-    [Text(state), Text(text)],
+    "state = ?, result = ?, reported_at = ?, told = 0",
+    [Text(state), Text(text), if state == "done" { Int64(now()) } else { Null }],
     when="state NOT IN ('queued', 'stopped')",
   )
   guard set else { raise gone(worker) }
-  said(self.get(worker.id).json())
+  said(self.json(self.get(worker.id)))
 }
 
 ///|

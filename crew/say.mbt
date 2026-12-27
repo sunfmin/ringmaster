@@ -147,6 +147,20 @@ fn string(json : Json) -> String {
 }
 
 ///|
+/// An open pane can still take another task. Both kinds of report are
+/// `done` for dependencies and JSON readers.
+fn state(worker : Json, key~ : String = "state") -> String {
+  let state = text(worker, key)
+  guard state == "done" && text(worker, "block") != "" else { return state }
+  let ago = if worker is { "report_age_seconds": Number(_, ..), .. } {
+    ", reported \{duration(count(worker, "report_age_seconds"))} ago"
+  } else {
+    ""
+  }
+  "awaiting review (pane open\{ago})"
+}
+
+///|
 /// A worker on one line: its state, what it runs on, its files, and what it
 /// waits for.
 fn line(worker : Json) -> String {
@@ -156,7 +170,7 @@ fn line(worker : Json) -> String {
     { "waits_for": Array(_), .. } => ", can start"
     _ => ""
   }
-  "\{title(worker)}: \{text(worker, "state")}\{engine(worker)}\{claims(worker)}\{waits}"
+  "\{title(worker)}: \{state(worker)}\{engine(worker)}\{claims(worker)}\{waits}"
 }
 
 ///|
@@ -206,7 +220,7 @@ fn stats(rows : Array[Json], answer : Json) -> String {
     for run in runs {
       work += count(run, "seconds")
       tokens += new_tokens(run)
-      lines.push("\{title(run)}: \{text(run, "outcome")}, \{took(run)}")
+      lines.push("\{title(run)}: \{state(run, key="outcome")}, \{took(run)}")
     }
     lines.push("")
     lines.push(
@@ -292,7 +306,7 @@ fn news(worker : Json) -> String {
   let result = text(worker, "result")
   let head = title(worker)
   match text(worker, "state") {
-    "done" => "\{head} is done\{spent(worker)}:\n\{result}"
+    "done" => "\{head} is \{state(worker)}\{spent(worker)}:\n\{result}"
     "asking" =>
       "\{head} asks:\n\{result}\nanswer it: ringmaster tell \{id} --text \"…\""
     "blocked" =>
