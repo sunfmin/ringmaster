@@ -169,7 +169,7 @@ fn no_worker(name : String) -> Error {
   Refuse(
     NoWorker,
     message="no worker `\{name}`",
-    fix="`\{@core.binary} list` lists them",
+    fix="see `\{@core.binary} list --all`",
   )
 }
 
@@ -737,7 +737,7 @@ fn Crew::take(self : Crew, crew : String) -> @core.Answer raise {
   for id in ids {
     self.set(id, "director = ?", [Text(self.director)]) |> ignore
   }
-  self.list()
+  self.list(all=false)
 }
 
 ///|
@@ -750,14 +750,35 @@ fn no_crew(crew : String) -> Error {
 }
 
 ///|
+fn Worker::done_and_closed(self : Worker) -> Bool {
+  self.state == "done" && self.block == ""
+}
+
+///|
 /// `list`: the tasks of each crew with one unfinished or a pane open.
-fn Crew::list(self : Crew) -> @core.Answer raise {
+fn Crew::list(self : Crew, all~ : Bool) -> @core.Answer raise {
   let workers = self.mine().filter(w => w.state != "stopped")
-  let live = workers
-    .filter(w => w.state != "done" || w.block != "")
-    .map(w => w.crew)
-  let workers = workers.filter(w => live.contains(w.crew))
-  said({ "workers": Json::array(workers.map(w => self.json(w))) })
+  let live = workers.filter(w => !w.done_and_closed()).map(w => w.crew)
+  let shown = []
+  let closed = []
+  for worker in workers {
+    if !live.contains(worker.crew) {
+      continue
+    }
+    if !all && worker.done_and_closed() {
+      closed.push(Json::string(worker.name))
+    } else {
+      shown.push(self.json(worker))
+    }
+  }
+  if all {
+    return said({ "workers": Json::array(shown) })
+  }
+  said({
+    "workers": Json::array(shown),
+    "closed": ToJson::to_json(closed.length()),
+    "closed_names": Json::array(closed),
+  })
 }
 
 ///|
@@ -1210,7 +1231,7 @@ async fn Crew::listening(self : Crew, id : Int64) -> Worker {
   for ;; {
     let worker = self.get(id)
     if worker.state is ("queued" | "stopped" | "exited") ||
-      (worker.state == "done" && worker.block == "") {
+      worker.done_and_closed() {
       raise gone(worker)
     }
     if worker.state != "starting" {
@@ -1276,8 +1297,7 @@ async fn Crew::stop(
     } else {
       "state = 'stopped'"
     }
-    if worker.state != "stopped" &&
-      !(worker.state == "done" && worker.block == "") {
+    if worker.state != "stopped" && !worker.done_and_closed() {
       self.measure(worker.id)
       close_pane(worker.block)
       self.set(worker.id, set, []) |> ignore

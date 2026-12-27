@@ -34,6 +34,8 @@ Workers report back into the same store using `ringmaster done <worker> --result
 
 ## Use
 
+`ringmaster list` shows unfinished and queued tasks and workers that reported with panes still open. It groups finished workers whose panes are closed on one line. Use `ringmaster list --all` for a row per worker in your active crews.
+
 `ringmaster --help` is the manual, and its only copy: it lists every command, and `ringmaster <command> --help` says what one reads, writes, and answers. Every command answers in plain words (`--json` for a program); `ringmaster doctor` checks whether this machine can run it.
 
 See [GLOSSARY.md](GLOSSARY.md) for terms, and [the skill](skills/ringmaster/SKILL.md) for how an agent is routed to the manual.

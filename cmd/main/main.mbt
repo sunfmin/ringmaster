@@ -252,10 +252,19 @@ impl @help.Command for Command with fn help(self) {
         "list",
         group=by_the_agent,
         text=(
-          #|Answers your tasks, a line each, as they are now, with what each queued one waits for.
+          #|Lists unfinished tasks, what each queued task waits for and workers that reported with a pane still open. The last line counts and names those done with their panes closed.
           #|
-          #|Yours are those of this Rex pane's crews that have a task unfinished or a pane open. Another pane's: `ringmaster take`.
+          #|With `--json`, `workers` holds the same individual rows. For workers done with panes closed, `closed` is the count and `closed_names` lists the names. Use `list --all --json` for every row.
+          #|
+          #|A crew you direct from this Rex pane stays on the list while it has an unfinished task or an open pane. Use `ringmaster log` for past crews and stopped tasks, or `ringmaster take` for another pane's crew.
         ),
+        args=[
+          @help.Arg::flag(
+            "all",
+            help="List each worker on its own line, including those done with panes closed.",
+            field=Switch,
+          ),
+        ],
       )
     Show =>
       @help.CommandHelp::new(

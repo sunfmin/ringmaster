@@ -76,9 +76,9 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
       Wait(worker~, all~, timeout~) => crew.wait(worker, all~, timeout~)
       Tell(worker~, text=words, text_file~) =>
         crew.tell(worker, text(words, text_file, "--text", "--text-file"))
-      List => {
+      List(all~) => {
         crew.tend_all(crew.mine())
-        crew.list()
+        crew.list(all~)
       }
       Show(worker~) => {
         let worker = crew.find(worker)

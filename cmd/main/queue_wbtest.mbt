@@ -39,13 +39,13 @@ async fn CrewEnv::planned(
 }
 
 ///|
-/// The worker `name`, as `list` answers it now to the director in `rex_block`.
+/// The worker `name`, including closed reports, for the director in `rex_block`.
 async fn CrewEnv::listed(
   self : CrewEnv,
   name : String,
   rex_block~ : String = "block:0",
 ) -> Map[String, Json] {
-  let (code, out, err) = self.run(["list"], rex_block~)
+  let (code, out, err) = self.run(["list", "--all"], rex_block~)
   assert_eq((code, err), (0, ""), msg=out)
   for json in obj_arr(parse_obj(out), "workers") {
     let worker = as_obj(json)

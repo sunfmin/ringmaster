@@ -61,7 +61,7 @@ pub impl @help.Table for Refusal with fn help(self) {
     CursorExpired =>
       "`changes --since` names a cursor older than the changes the store keeps: read the store whole again, then follow on from the cursor it answers."
     NoWorker =>
-      "No worker of yours has the id or name: `ringmaster list` lists them."
+      "No worker of yours has the id or name. See `ringmaster list --all`."
     NoRex =>
       "Rex, whose panes the workers run in, is missing or refused a call: the message holds its words."
     NoEngine =>

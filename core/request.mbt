@@ -14,7 +14,7 @@ pub(all) enum Request {
   /// `tell`, as `--help` says.
   Tell(worker~ : String, text~ : String?, text_file~ : String?)
   /// `list`, as `--help` says.
-  List
+  List(all~ : Bool)
   /// `show`, as `--help` says.
   Show(worker~ : String)
   /// `stop`, as `--help` says.
@@ -64,7 +64,7 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("wait", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all)), ("timeout", @help.nullable(timeout))])
     Tell(worker~, text~, text_file~) =>
       @help.tagged("tell", [("worker", ToJson::to_json(worker)), ("text", @help.nullable(text)), ("text_file", @help.nullable(text_file))])
-    List => @help.tagged("list", [])
+    List(all~) => @help.tagged("list", [("all", ToJson::to_json(all))])
     Show(worker~) => @help.tagged("show", [("worker", ToJson::to_json(worker))])
     Stop(worker~, all~) =>
       @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all))])
@@ -102,7 +102,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
       Wait(worker=fields.need("worker"), all=fields.or("all", false), timeout=fields.optional("timeout"))
     ("tell", None) =>
       Tell(worker=fields.need("worker"), text=fields.optional("text"), text_file=fields.optional("text_file"))
-    ("list", None) => List
+    ("list", None) => List(all=fields.or("all", false))
     ("show", None) => Show(worker=fields.need("worker"))
     ("stop", None) =>
       Stop(worker=fields.need("worker"), all=fields.or("all", false))

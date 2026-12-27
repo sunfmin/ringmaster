@@ -34,6 +34,7 @@ async fn CrewEnv::run(
   self : CrewEnv,
   args : Array[String],
   rex_block~ : String = "block:0",
+  json~ : Bool = true,
 ) -> (Int32, String, String) {
   let extra_env : Map[String, String] = {
     "RINGMASTER_DB": self.db,
@@ -45,7 +46,11 @@ async fn CrewEnv::run(
   }
   let ran = @process.run(
     self.exe,
-    [..args, "--json"],
+    if json {
+      [..args, "--json"]
+    } else {
+      args
+    },
     extra_env~,
     stdin=Empty,
     stdout=Collect,
@@ -53,6 +58,17 @@ async fn CrewEnv::run(
     accepted_exit_code=_ => true,
   )
   (ran.exit_code, ran.stdout_text(), ran.stderr_text())
+}
+
+///|
+async fn CrewEnv::words(
+  self : CrewEnv,
+  args : Array[String],
+  exit~ : Int32 = 0,
+) -> String {
+  let (code, out, err) = self.run([..args, "--db", self.db], json=false)
+  assert_eq((code, err), (exit, ""), msg=out)
+  out.trim().to_owned()
 }
 
 ///|
@@ -182,6 +198,43 @@ async test "start answers the worker and logs the stablehand run line" {
       ),
       msg=calls,
     )
+  })
+}
+
+///|
+async test "list folds only closed reports into one last line unless asked for all" {
+  with_crew(env => {
+    env.planned(
+      "\{chain}\n\n=== docs\n\nWrite docs.\n\n=== tests\n\nTest.\n\n=== review\n\nReview.",
+    )
+    |> ignore
+    assert_eq(env.ok(["list"])["closed"], Json::number(0))
+    for name in ["db", "docs", "tests"] {
+      env.ok(["done", name, "--result", "ready"]) |> ignore
+    }
+    env.ok(["ask", "review", "--question", "Which cases?"]) |> ignore
+    env.ok(["stop", "--worker", "db", "--worker", "docs"]) |> ignore
+    let listed = env.ok(["list"])
+    assert_eq(states(listed, "workers"), [
+      "api:queued", "ui:queued", "tests:done", "review:asking",
+    ])
+    assert_eq(listed["closed"], Json::number(2))
+    assert_eq(obj_arr(listed, "closed_names"), [
+      Json::string("db"),
+      Json::string("docs"),
+    ])
+    let words = env.words(["list"])
+    assert_eq(words.split("\n").count(), 5, msg=words)
+    assert_true(words.contains("after api (queued)"), msg=words)
+    assert_true(words.has_suffix("\n2 done, panes closed: db, docs"), msg=words)
+    let all = env.ok(["list", "--all"])
+    assert_eq(states(all, "workers"), [
+      "db:done", "api:queued", "ui:queued", "docs:done", "tests:done", "review:asking",
+    ])
+    let words = env.words(["list", "--all"])
+    assert_eq(words.split("\n").count(), 6, msg=words)
+    assert_true(words.has_prefix("worker 1 \"db\": done"), msg=words)
+    assert_true(env.words(["list", "--help"]).contains("--all"))
   })
 }
 

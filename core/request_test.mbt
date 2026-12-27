@@ -15,7 +15,8 @@ test "every command's request reads back as it was written" {
     Plan(crew="c", plan_file="-", dir=Some("d")),
     Wait(worker=["1"], all=true, timeout=Some(5)),
     Tell(worker="1", text=None, text_file=Some("-")),
-    List,
+    List(all=false),
+    List(all=true),
     Show(worker="1"),
     Stop(worker=["1", "2"], all=false),
     Edit(

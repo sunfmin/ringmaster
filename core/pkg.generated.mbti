@@ -1,4 +1,4 @@
-// Generated file, DON'T EDIT IT
+// Generated using `moon info`, DON'T EDIT IT
 package "ringmaster/core"
 
 import {
@@ -83,7 +83,7 @@ pub(all) enum Request {
   Plan(crew~ : String, plan_file~ : String, dir~ : String?)
   Wait(worker~ : Array[String], all~ : Bool, timeout~ : Int32?)
   Tell(worker~ : String, text~ : String?, text_file~ : String?)
-  List
+  List(all~ : Bool)
   Show(worker~ : String)
   Stop(worker~ : Array[String], all~ : Bool)
   Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?)

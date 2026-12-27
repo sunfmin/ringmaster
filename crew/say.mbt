@@ -34,11 +34,13 @@ pub fn say(answer : Json) -> String {
     return logged(answers, answer)
   }
   if list(answer, "workers") is Some(workers) {
-    return if workers.is_empty() {
-      "no tasks"
-    } else {
-      [..workers.map(line), ..warned(answer)].join("\n")
+    let lines = [..workers.map(line), ..warned(answer)]
+    if list(answer, "closed_names") is Some([_, ..] as names) {
+      lines.push(
+        "\{names.length()} done, panes closed: " + names.map(string).join(", "),
+      )
     }
+    return if lines.is_empty() { "no tasks" } else { lines.join("\n") }
   }
   if list(answer, "stopped") is Some(ids) {
     return if ids.is_empty() {
