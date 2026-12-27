@@ -622,10 +622,6 @@ fn manual() -> @help.Help[Command] {
         value_name="PATH",
         env="RINGMASTER_DB",
       ),
-      @help.Arg::flag(
-        "json",
-        help="Answer one JSON object in place of words, for a program to read.",
-      ),
     ],
     commands=[
       Start,
