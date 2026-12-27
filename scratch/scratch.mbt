@@ -1,4 +1,4 @@
-// tide-cli skeleton 59, 0c55570baea756fc: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 60, 0c55570baea756fc: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// How the name of every scratch directory starts, and the
