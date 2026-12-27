@@ -253,7 +253,10 @@ async test "a report survives closing its pane in Rex, and a Rex outage leaves i
     let api = as_obj(obj_arr(answer, "events")[0])
     assert_eq(obj_str(api, "result"), "Built.")
     assert_eq(obj_str(api, "block"), "")
-    assert_eq(obj_str(answer, "stop_command"), "ringmaster stop --worker 2")
+    assert_eq(
+      obj_str(answer, "stop_command"),
+      "ringmaster stop --worker 2 --db '\{env.db}'",
+    )
     let listed = env.ok(["list"])
     assert_eq(states(listed, "workers"), ["db:done"])
     assert_eq(listed["closed"], Json::number(1))
@@ -341,6 +344,45 @@ async test "an open report awaits review from its latest report, including in a 
 }
 
 ///|
+async test "wait keeps a one-command RINGMASTER_DB in the stop command" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.") |> ignore
+    env.ok(["done", "api", "--result", "Ready"]) |> ignore
+    let (code, words, err) = env.run(["wait"], json=false)
+    assert_eq((code, err), (0, ""))
+    let stop = "ringmaster stop --worker 1 --db '\{env.db}'"
+    assert_true(words.trim().has_suffix(stop), msg=words)
+    assert_eq(obj_str(env.ok(["wait"]), "stop_command"), stop)
+    // The default is local to this test. Even when the paths coincide,
+    // only an invocation without the variable may omit the option.
+    let db = "\{env.standin}/ringmaster/ringmaster.db"
+    let other = { ..env, db, }
+    other.planned("=== other\n\nCheck.") |> ignore
+    other.ok(["done", "other", "--result", "Ready"]) |> ignore
+    let vars : Map[String, String] = {
+      "XDG_DATA_HOME": env.standin,
+      "HOME": env.standin,
+      "PATH": env.path,
+      "REX_BLOCK": "block:0",
+      "STANDIN_DIR": env.standin,
+    }
+    let plain = "ringmaster stop --worker 1"
+    for expected in [plain, "\{plain} --db '\{db}'"] {
+      let ran = @process.run(
+        env.exe,
+        ["wait", "--db", db, "--json"],
+        inherit_env=false,
+        extra_env=vars,
+        stdout=Collect,
+        stderr=Collect,
+      )
+      assert_eq(obj_str(parse_obj(ran.stdout_text()), "stop_command"), expected)
+      vars["RINGMASTER_DB"] = db
+    }
+  })
+}
+
+///|
 async test "wait ends with all the open reports and a stop command, even on timeout" {
   with_crew(env => {
     env.planned("=== api\n\nBuild.\n\n=== db\n\nMigrate.\n\n=== ui\n\nDraw.")
@@ -349,11 +391,13 @@ async test "wait ends with all the open reports and a stop command, even on time
     let words = env.words(["wait"])
     assert_true(words.contains("First report"), msg=words)
     assert_true(
-      words.has_suffix("worker 1 \"api\"\nringmaster stop --worker 1"),
+      words.has_suffix(
+        "worker 1 \"api\"\nringmaster stop --worker 1 --db '\{env.db}'",
+      ),
       msg=words,
     )
     env.ok(["done", "db", "--result", "Next report"]) |> ignore
-    let stop = "ringmaster stop --worker 1 --worker 2"
+    let stop = "ringmaster stop --worker 1 --worker 2 --db '\{env.db}'"
     let end = "worker 1 \"api\", worker 2 \"db\"\n\{stop}"
     let words = env.words(["wait", "--worker", "db"])
     assert_true(words.contains("Next report"), msg=words)
@@ -427,10 +471,11 @@ async test "a worker reporting before Rex answers start keeps its pane and one e
     assert_eq(obj_str(started, "engine"), "codex")
     let first = parse_obj(env.read_opt("wait"))
     assert_eq(states(first, "events"), ["fast:done"])
-    assert_eq(obj_str(first, "stop_command"), "ringmaster stop --worker 1")
+    let stop = "ringmaster stop --worker 1 --db '\{env.db}'"
+    assert_eq(obj_str(first, "stop_command"), stop)
     let again = env.ok(["wait"])
     assert_eq(obj_arr(again, "events"), [])
-    assert_eq(obj_str(again, "stop_command"), "ringmaster stop --worker 1")
+    assert_eq(obj_str(again, "stop_command"), stop)
     env.ok(["tell", "fast", "--text", "One more."]) |> ignore
     assert_true(env.sent("block:1").contains("One more."))
   })

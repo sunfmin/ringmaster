@@ -1099,12 +1099,10 @@ async fn Crew::wait(
       )
       if !news.review.is_empty() {
         let args = news.review.map(w => "--worker \{w.id}")
-        let db = @db.path(
-          @env.get_env_var("RINGMASTER_DB").unwrap_or(""),
-          name=@core.binary,
-          env=@env.get_env_vars(),
-        )
-        if self.db != db {
+        // A variable set just for wait will be gone when the line is pasted.
+        let env = @env.get_env_vars()
+        if env.contains("RINGMASTER_DB") ||
+          self.db != @db.path("", name=@core.binary, env~) {
           args.push(self.db_option())
         }
         json["stop_command"] = Json::string(
