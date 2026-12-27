@@ -596,7 +596,7 @@ fn manual() -> @help.Help[Command] {
       #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once.
       #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
-      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, read the diff of the whole, run the whole test suite or gate once, and `ringmaster stop --all`. Push or release only what is green, and only if the person asked for it.
+      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, review the whole diff, run the full suite or gate once and close the panes with `ringmaster stop --all`. As director, push the default branch when the gate is green. Release only when the owner asks.
       #|
       #|When the person wants to try the result, read [trying a build](help:try-build) first: they wait for the build alone, never for the tests.
       #|

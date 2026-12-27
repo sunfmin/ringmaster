@@ -40,7 +40,9 @@ See [GLOSSARY.md](GLOSSARY.md) for terms, and [the skill](skills/ringmaster/SKIL
 
 ## Develop
 
-`./gate.sh` is the definition of "may land": the same for a person and for factorium. How the tool is built is `tide-cli help all`.
+The director reviews the crew's commits, runs `./gate.sh` once and pushes the default branch when the gate is green. Keep work for later in a GitHub issue. See `tide-cli help all` for how to build the tool.
+
+Release only when the owner asks. Use `packaging/release.sh` and the workflow in `sunfmin/homebrew-tap`.
 
 ## License
 
