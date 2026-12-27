@@ -7,5 +7,5 @@ root = "."
 setup = ". scripts/moon-path"
 
 [check]
-# A second agent picks mutants for the changes since origin/main.
-mutants_target = "origin/main"
+# Check the whole change the director will push, including its mutant record.
+target = "origin/main"
