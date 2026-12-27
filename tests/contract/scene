@@ -33,6 +33,10 @@ panes)
   second=$("$program" split -b "$first" --split=right -c "$here" --label two \
     --focus=false --json -- cat | pane_of)
   [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] && echo "two panes"
+  "$program" window ls --json | jq -e -c --arg a "$first" --arg b "$second" '
+    .windows[] | [.layers[].blocks[].block_id] as $ids |
+    select(($ids | index($a)) and ($ids | index($b))) |
+    [.label, ($ids | length)]' || exit 1
   passes rename "$program" block rename "$first" one
   "$program" block call -b "$first" size | jq -c '[.columns, .rows] | map(type)'
   "$program" block call -b "$first" process | jq -c '.last_exit | type'

@@ -149,11 +149,34 @@ if ($cmd eq 'whoami') {
 
 if ($cmd eq 'window') {
   my $sub = shift @args // '';
+  if ($sub eq 'ls') {
+    with_lock(sub {
+      log_call();
+      my %blocks;
+      for my $n (1 .. (read_file_str("$dir/.next_block") // 0)) {
+        my $block = "block:$n";
+        next unless block_exists($block);
+        my $window = read_file_str("$dir/$block.window") // next;
+        push @{$blocks{$window}}, qq({"block_id":"$block"});
+      }
+      my @windows;
+      for my $n (1 .. (read_file_str("$dir/.next_window") // 0)) {
+        my $window = "window:$n";
+        next unless $blocks{$window};
+        my $label = json_escape(read_file_str("$dir/$window.label"));
+        my $panes = join(',', @{$blocks{$window}});
+        push @windows, qq({"window_id":"$window","label":"$label","layers":[{"kind":"tiled","blocks":[$panes]}]});
+      }
+      print '{"windows":[', join(',', @windows), "]}\n";
+    });
+    exit 0;
+  }
   if ($sub ne 'new') {
     with_lock(sub { log_call(); });
     print STDERR "rex standin: unknown window subcommand '$sub'\n";
     exit 1;
   }
+  my $label = shift @args;
   my @cmd_argv;
   while (@args) {
     my $a = shift @args;
@@ -173,6 +196,8 @@ if ($cmd eq 'window') {
     my $b = next_id("$dir/.next_block");
     my $block = "block:$b";
     init_block($block, $app);
+    write_file_str("$dir/window:$w.label", $label);
+    write_file_str("$dir/$block.window", "window:$w");
     ended_at_once($block, @cmd_argv);
     return ("window:$w", $block);
   });
@@ -207,6 +232,7 @@ if ($cmd eq 'split') {
     my $b = next_id("$dir/.next_block");
     my $block = "block:$b";
     init_block($block, $app);
+    write_file_str("$dir/$block.window", read_file_str("$dir/$target.window"));
     return (1, $block);
   });
   if (!$ok) {
@@ -234,7 +260,7 @@ if ($cmd eq 'block') {
     my $ok = with_lock(sub {
       log_call();
       return 0 unless block_exists($block);
-      unlink "$dir/$block.status", "$dir/$block.screen", "$dir/$block.size", "$dir/$block.app";
+      unlink "$dir/$block.status", "$dir/$block.screen", "$dir/$block.size", "$dir/$block.app", "$dir/$block.window";
       return 1;
     });
     if (!$ok) {

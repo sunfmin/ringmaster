@@ -1,6 +1,6 @@
 # ringmaster
 
-`ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in panes of a Rex tab named for the work, all editing one directory in parallel for speed.
+`ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in Rex panes, all editing one directory in parallel.
 
 ## Install
 
@@ -36,6 +36,8 @@ Workers report back into the same store using `ringmaster done <worker> --result
 `ringmaster wait` delivers each report once. While any finished worker still has a pane, each answer ends with their names and the exact command to close those panes. You can send a worker back with `ringmaster tell` until you explicitly stop it.
 
 ## Use
+
+Each crew shares Rex tabs of up to four panes. A new worker fills a free spot before opening a tab. New tabs take the first unused name in order, such as `TOML config`, `TOML config 2`, and `TOML config 3`.
 
 `ringmaster list` shows unfinished and queued tasks. **Awaiting review** means a worker reported and its pane is open. The line shows how long ago it reported. Closed reports share one line. Use `ringmaster list --all` for a row per worker in your active crews.
 

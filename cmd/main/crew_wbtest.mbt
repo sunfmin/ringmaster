@@ -572,6 +572,80 @@ async test "wait restarts a limited worker on the next pick" {
 }
 
 ///|
+async test "a crew fills holes in earlier tabs without splitting the full last tab" {
+  with_crew(env => {
+    let tasks = Array::makei(12, i => "=== w\{i + 1}\n\nWork.")
+    env.planned(tasks.join("\n\n")) |> ignore
+    for i in 0..<12 {
+      assert_eq(env.read_opt("block:\{i + 1}.window"), "window:\{i / 4 + 1}")
+    }
+    // The first two tabs have room. The largest pane of the first wins.
+    env.ok(["done", "1", "--result", "Ready."]) |> ignore
+    env.ok(["stop", "--worker", "1", "--worker", "5"]) |> ignore
+    @fs.write_text("\{env.standin}/block:3.size", "200 50\n")
+    let start = name => {
+      ["start", "--crew", "shop", "--name", name, "--task", "Work"]
+    }
+    assert_eq(obj_str(env.ok(start("left")), "tab"), "shop")
+    assert_eq(env.read_opt("block:13.window"), "window:1")
+    assert_true(
+      env.opened()[12].has_prefix("rex split -b block:3 --split=right"),
+    )
+    let words = env.words(start("right"))
+    assert_eq(env.read_opt("block:14.window"), "window:2")
+    assert_true(words.contains("in the tab \"shop 2\""), msg=words)
+    assert_eq(env.read_opt(".next_window"), "3\n")
+  })
+}
+
+///|
+async test "tab capacity counts other panes and another crew keeps its own tab" {
+  with_crew(env => {
+    env.planned("=== a\n\nA\n\n=== b\n\nB\n\n=== c\n\nC") |> ignore
+    env.ok(["start", "--crew", "shop 2", "--name", "x", "--task", "X"])
+    |> ignore
+    assert_eq(env.read_opt("block:4.window"), "window:2")
+    // A person moved a pane into the crew's first tab and renamed it.
+    env.ok(["start", "--crew", "shop 2", "--name", "y", "--task", "Y"])
+    |> ignore
+    @fs.write_text("\{env.standin}/block:5.window", "window:1")
+    @fs.write_text("\{env.standin}/window:1.label", "renamed")
+    let added = env.ok(["start", "--crew", "shop", "--name", "d", "--task", "D"])
+    assert_eq(obj_str(added, "tab"), "shop")
+    assert_eq(env.read_opt("block:6.window"), "window:3")
+    @fs.write_text("\{env.standin}/block:5.window", "window:2")
+    let next = env.ok(["start", "--crew", "shop", "--name", "e", "--task", "E"])
+    assert_eq(obj_str(next, "tab"), "renamed")
+    assert_eq(env.read_opt("block:7.window"), "window:1")
+  })
+}
+
+///|
+async test "two starts after the middle tab closed share one unused tab name" {
+  with_crew(env => {
+    let tasks = Array::makei(12, i => "=== w\{i + 1}\n\nWork.")
+    env.planned(tasks.join("\n\n")) |> ignore
+    env.ok([
+      "stop", "--worker", "5", "--worker", "6", "--worker", "7", "--worker", "8",
+    ])
+    |> ignore
+    @async.with_task_group(group => {
+      for name in ["left", "right"] {
+        group.spawn_bg(() => {
+          env.ok(["start", "--crew", "shop", "--name", name, "--task", "Work"])
+          |> ignore
+        })
+      }
+    })
+    assert_eq(env.read_opt("block:13.window"), "window:4")
+    assert_eq(env.read_opt("block:14.window"), "window:4")
+    assert_eq(env.read_opt("window:1.label"), "shop")
+    assert_eq(env.read_opt("window:3.label"), "shop 3")
+    assert_eq(env.read_opt("window:4.label"), "shop 2")
+  })
+}
+
+///|
 async test "two starts at once share their crew's one tab" {
   with_crew(env => {
     let mut r1 : (Int32, String, String) = (-1, "", "")

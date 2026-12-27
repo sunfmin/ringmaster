@@ -40,11 +40,13 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Starts a worker on a task, in a Rex pane of its own, and answers once it is at work (some seconds).
           #|
-          #|The pane opens in a tab of your Rex session named by `--crew`, without taking the focus. Workers of one crew share its tab, four to a tab, then `<crew> 2`. The engine runs its own interactive screen with every permission granted, so a person can watch it and type at it. The dialogs an engine opens as it starts (trust this folder, switch model) are answered for you: a start trusts `--dir`.
+          #|The pane opens without taking focus in the first tab of your crew with room for it, up to four panes per tab. A new tab takes the first unused name in order, `<crew>`, `<crew> 2`, `<crew> 3` and so on. Even simultaneous starts share the available space.
+          #|
+          #|The engine runs its own interactive screen with every permission granted, so a person can watch it and type at it. The dialogs an engine opens as it starts (trust this folder, switch model) are answered for you: a start trusts `--dir`.
           #|
           #|What you do:
           #|
-          #|- Name the crew for the work, never `workers`: a person finds the tab by it.
+          #|- Name the crew for the work, never `workers`. A person finds its tabs by that name.
           #|- Start independent tasks at once, in parallel calls: there is no limit on how many.
           #|- Make no worktree, clone or copy for any worker: all of yours edit the one directory, whatever their crew. Another `--dir` is refused while one of them has a task unfinished or a pane open.
           #|- Name with `--file` the files each is mainly responsible for: the others are told them.
@@ -67,12 +69,12 @@ impl @help.Command for Command with fn help(self) {
           #|TASK
           #|```
           #|
-          #|Answers a line: the worker's id, its state, its engine and its tab, and a `note:` for each file another has too, which is no fault. What each state means, and what to do on it: [states](help:states).
+          #|The answer names the worker's id, state, engine and the tab it opened in (`tab` in JSON). Queued tasks have no tab yet. Each shared file gets a `note:`, which is no fault. What each state means, and what to do on it: [states](help:states).
         ),
         args=[
           @help.Arg::option(
             "crew",
-            help="What this crew is making, in a few words a person knows it by, such as `login redesign`: the name of its tab. The same for each of its workers.",
+            help="Name the work in a few words a person can find in the tabs, such as `login redesign`. Use the same title for each worker.",
             value_name="TITLE",
             field=Text,
           ),
@@ -164,7 +166,7 @@ impl @help.Command for Command with fn help(self) {
         args=[
           @help.Arg::option(
             "crew",
-            help="What this crew is making: the name of its tab, as for `start`.",
+            help="The crew title used for its tabs, as for `start`.",
             value_name="TITLE",
             field=Text,
           ),

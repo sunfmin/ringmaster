@@ -79,69 +79,91 @@ fn director() -> String {
 const TAB : Int32 = 4
 
 ///|
-/// Opens a pane that runs `argv` in `dir`, labelled `name`: beside the
-/// latest of its crew's other `panes`, or in a new tab named for the crew
-/// when there is none or the last tab is full (`<crew> 2`). Answers its block.
-async fn open_pane(
+/// The live tabs of this Rex session, with the panes in each.
+async fn tabs() -> Array[(String, Array[String])] {
+  let out = rex(["window", "ls", "--json"])
+  let json = @json.parse(out) catch { _ => Json::null() }
+  guard field(json, "windows") is Some(Array(windows)) else {
+    raise Refuse(
+      NoRex,
+      message="Rex did not list the tabs of this session",
+      fix="check `rex window ls --json` from the director's pane",
+    )
+  }
+  let tabs = []
+  for window in windows {
+    guard window is { "label": String(label), "layers": Array(layers), .. } else {
+      continue
+    }
+    let blocks = []
+    for layer in layers {
+      if layer is { "blocks": Array(panes), .. } {
+        for pane in panes {
+          if pane is { "block_id": String(id), .. } {
+            blocks.push(id)
+          }
+        }
+      }
+    }
+    tabs.push((label, blocks))
+  }
+  tabs
+}
+
+///|
+/// Split the largest crew pane in the first tab with room. A new tab
+/// gets the first free name, even when an earlier tab has gone away.
+async fn seat(
   panes : Array[String],
-  dir : String,
   crew : String,
-  name : String,
-  argv : Array[String],
-) -> String {
-  let sizes = []
-  for block in panes {
-    if call(block, "size") is Some(size) &&
-      field(size, "columns") is Some(Number(columns, ..)) &&
-      field(size, "rows") is Some(Number(rows, ..)) {
-      sizes.push((block, columns.to_int(), rows.to_int()))
+) -> (String, (String, String)?) {
+  let labels = []
+  for (label, blocks) in tabs() {
+    labels.push(label)
+    if blocks.length() >= TAB {
+      continue
+    }
+    let sizes = []
+    for block in blocks {
+      if panes.contains(block) &&
+        call(block, "size") is Some(size) &&
+        field(size, "columns") is Some(Number(columns, ..)) &&
+        field(size, "rows") is Some(Number(rows, ..)) {
+        sizes.push((block, columns.to_int(), rows.to_int()))
+      }
+    }
+    if @crew.place(sizes) is Some(place) {
+      return (label, Some(place))
     }
   }
-  let tab = sizes.length() / TAB + 1
-  let sizes = sizes[sizes.length() - sizes.length() % TAB:].to_owned()
-  let out = match @crew.place(sizes) {
+  let mut label = crew
+  for n = 2; labels.contains(label); n = n + 1 {
+    label = "\{crew} \{n}"
+  }
+  (label, None)
+}
+
+///|
+/// Opens a pane without moving focus. Answers its block and actual tab name.
+async fn open_pane(
+  panes : Array[String],
+  worker : Worker,
+  argv : Array[String],
+) -> (String, String) {
+  let { dir, crew, name, .. } = worker
+  let (tab, split) = seat(panes, crew)
+  let command = match split {
     Some((block, side)) =>
-      rex(
-        [
-          "split",
-          "-b",
-          block,
-          "--split=\{side}",
-          "-c",
-          dir,
-          "--label",
-          name,
-          "--focus=false",
-          "--json",
-          "--",
-          ..argv,
-        ],
-      )
+      ["split", "-b", block, "--split=\{side}", "--label", name]
     None => {
       let session = match director() {
         "" => []
         block => ["-s", block]
       }
-      rex(
-        [
-          "window",
-          "new",
-          if tab == 1 {
-            crew
-          } else {
-            "\{crew} \{tab}"
-          },
-          ..session,
-          "-c",
-          dir,
-          "--focus=false",
-          "--json",
-          "--",
-          ..argv,
-        ],
-      )
+      ["window", "new", tab, ..session]
     }
   }
+  let out = rex([..command, "-c", dir, "--focus=false", "--json", "--", ..argv])
   let json = @json.parse(out) catch { _ => Json::null() }
   guard field(json, "block_ids") is Some(Array([String(block), ..])) else {
     raise Refuse(
@@ -150,11 +172,11 @@ async fn open_pane(
       fix="see `rex whoami`, then run the command again",
     )
   }
-  if sizes.is_empty() {
+  if split is None {
     // A new tab takes no label for its first pane.
     on_pane(block, ["block", "rename", block, name]) |> ignore
   }
-  block
+  (block, tab)
 }
 
 ///|

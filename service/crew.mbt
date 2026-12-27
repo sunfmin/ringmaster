@@ -258,15 +258,13 @@ fn Crew::news(
 
 ///|
 /// Opens a pane on `picked` with `prompt` for the worker, which is `starting`,
-/// and puts it to work there. One at a time for a director, so workers
-/// started at once share a tab. Answers whether it is at work: one stopped or
-/// reported meanwhile stays so, the new pane closed.
+/// and answers its tab name if the new pane was kept.
 async fn Crew::launch(
   self : Crew,
   worker : Worker,
   picked : Pick,
   prompt : String,
-) -> Bool {
+) -> String? {
   let (_, key) = self.open_run(worker, picked)
   let prompt = "\{@crew.opening(key)} \{prompt}"
   let argv = picked.engine.argv(model=picked.model, prompt~)
@@ -274,15 +272,22 @@ async fn Crew::launch(
     Some(account) => ["stablehand", "run", "--account", account, "--", ..argv]
     None => argv
   }
-  while !self.lock() {
+  // Hold the lock from reading the layout through recording the pane.
+  // It survives a slow Rex and the OS releases it if this process dies.
+  let lock = @fs.open(
+    "\{@fs.realpath(self.db)}.tabs.lock",
+    mode=ReadWrite,
+    create_mode=OpenOrCreate,
+  )
+  defer lock.close()
+  while !lock.try_lock(Exclusive) {
     @async.sleep(50)
   }
-  defer self.unlock()
   let panes = self
     .mine()
     .filter(w => w.crew == worker.crew && w.state != "stopped")
     .map(w => w.block)
-  let block = open_pane(panes, worker.dir, worker.crew, worker.name, argv)
+  let (block, tab) = open_pane(panes, worker, argv)
   let working = self.set(
     worker.id,
     "state = 'working', told = 0, block = ?, engine = ?, model = ?, account = ?, nudged = 0, idle_since = NULL, presses = 0, started_at = ?",
@@ -297,43 +302,9 @@ async fn Crew::launch(
   )
   if !working {
     close_pane(block)
+    return None
   }
-  working
-}
-
-///|
-/// Takes the right to open a pane, if no one has it: for 15 s at most, so
-/// one killed with it holds up no one for long.
-fn Crew::lock(self : Crew) -> Bool raise {
-  let name = "tab:\{self.director}"
-  let (held, _) = self.store.write(dry_run=false, tx => {
-    tx.execute("DELETE FROM locks WHERE until < ?", [Int64(now())])
-    let free = tx
-      .query("SELECT 1 FROM locks WHERE name = ?", [Text(name)])
-      .is_empty()
-    if free {
-      tx.execute("INSERT INTO locks VALUES (?, ?)", [
-        Text(name),
-        Int64(now() + 15000L),
-      ])
-    }
-    free
-  })
-  held
-}
-
-///|
-/// Lets the next pane open.
-fn Crew::unlock(self : Crew) -> Unit {
-  (self.store.write(dry_run=false, tx => {
-    tx.execute("DELETE FROM locks WHERE name = ?", [
-      Text("tab:\{self.director}"),
-    ])
-  })
-  |> ignore) catch {
-    // It ends by itself.
-    _ => ()
-  }
+  Some(tab)
 }
 
 ///|
@@ -556,7 +527,7 @@ fn Crew::ready(self : Crew) -> Array[Worker] raise {
 ///|
 /// Starts the queued `worker`, unless another command did. Refused, it is
 /// queued still, when none of its engines has quota.
-async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
+async fn Crew::begin(self : Crew, worker : Worker) -> String? {
   let picked = self.pick(worker.wish)
   guard self.set(
     worker.id,
@@ -564,7 +535,7 @@ async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
     [Int64(now())],
     when=ready,
   ) else {
-    return
+    return None
   }
   errdefer self.news(worker.id, "exited", from="state = 'starting'")
   // An edit while it was picked may have named other engines: again, then.
@@ -575,7 +546,7 @@ async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
     |> ignore
     return self.begin(self.get(worker.id))
   }
-  self.launch(worker, picked, self.brief(worker)) |> ignore
+  self.launch(worker, picked, self.brief(worker))
 }
 
 ///|
@@ -584,7 +555,7 @@ async fn Crew::begin(self : Crew, worker : Worker) -> Unit {
 async fn Crew::advance(self : Crew) -> Error? {
   let mut short : Error? = None
   for worker in self.ready() {
-    self.begin(worker) catch {
+    (self.begin(worker) |> ignore) catch {
       Refuse(NoEngine, ..) as error => short = Some(error)
       error => if @async.is_being_cancelled() { raise error }
     }
@@ -621,12 +592,13 @@ async fn Crew::start(
   })
   let id = placed.unwrap_or_error()
   let warnings = self.shared(self.get(id))
+  let mut tab = None
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
-    self.begin(worker)
+    tab = self.begin(worker)
     self.settle(id)
   }
-  self.warned(id, warnings)
+  self.warned(id, warnings, tab?)
 }
 
 ///|
@@ -728,7 +700,7 @@ async fn Crew::retry(
   self.measure(id)
   close_pane(worker.block)
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
-    self.begin(worker)
+    self.begin(worker) |> ignore
     self.settle(id)
   }
   said(self.json(self.get(id)))
@@ -1063,7 +1035,7 @@ async fn Crew::hand_over(self : Crew, worker : Worker) -> Unit {
       return
     }
   }
-  if working {
+  if working is Some(_) {
     close_pane(worker.block)
   }
 }

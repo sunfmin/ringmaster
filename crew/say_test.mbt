@@ -43,6 +43,7 @@ test "a start names its engine, its tab and each note" {
     @crew.say({
       "worker": "4",
       "crew": "login page",
+      "tab": "login page",
       "name": "form",
       "engine": "claude",
       "model": "opus",

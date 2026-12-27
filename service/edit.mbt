@@ -57,14 +57,18 @@ async fn Crew::edit(
     self.amend_live(id, edited, wish, tells~)
   }
   let warnings = self.shared(self.get(id))
+  let mut tab = None
   if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
-    self.begin(worker) catch {
-      Refuse(NoEngine, message~, ..) => warnings.push(Json::string(message))
+    tab = self.begin(worker) catch {
+      Refuse(NoEngine, message~, ..) => {
+        warnings.push(Json::string(message))
+        None
+      }
       error => raise error
     }
     self.settle(id)
   }
-  self.warned(id, warnings)
+  self.warned(id, warnings, tab?)
 }
 
 ///|
@@ -216,10 +220,14 @@ fn Crew::warned(
   self : Crew,
   id : Int64,
   warnings : Array[Json],
+  tab? : String,
 ) -> @core.Answer raise {
   let json = self.json(self.get(id))
   if json is Object(fields) {
     fields["warnings"] = Json::array(warnings)
+    if tab is Some(label) {
+      fields["tab"] = Json::string(label)
+    }
   }
   said(json)
 }

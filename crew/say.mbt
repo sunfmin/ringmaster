@@ -61,10 +61,9 @@ pub fn say(answer : Json) -> String {
     return "\{line(answer)}\n\nTASK\n\{text(answer, "task")}\{result}\n\nSCREEN\n\{screen}"
   }
   if list(answer, "warnings") is Some(_) {
-    return [
-      "\{line(answer)}, in the tab \"\{text(answer, "crew")}\"",
-      ..warned(answer),
-    ].join("\n")
+    let tab = text(answer, "tab")
+    let location = if tab == "" { "" } else { ", in the tab \"\{tab}\"" }
+    return [line(answer) + location, ..warned(answer)].join("\n")
   }
   line(answer)
 }

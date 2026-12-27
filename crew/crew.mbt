@@ -378,25 +378,15 @@ pub fn tail(screen : String, n : Int32) -> String {
 /// Chooses the largest pane `(id, columns, rows)` and split direction
 /// (`"right"` when `columns * 2 > rows * 5`, else `"below"`).
 pub fn place(panes : Array[(String, Int32, Int32)]) -> (String, String)? {
-  if panes.is_empty() {
-    return None
-  }
-  let mut best_id = panes[0].0
-  let mut best_cols = panes[0].1
-  let mut best_rows = panes[0].2
-  let mut best_area = best_cols * best_rows
-  for i = 1; i < panes.length(); i = i + 1 {
-    let (id, cols, rows) = panes[i]
-    let area = cols * rows
-    if area > best_area {
-      best_id = id
-      best_cols = cols
-      best_rows = rows
-      best_area = area
+  guard panes is [first, ..] else { return None }
+  let mut best = first
+  for pane in panes {
+    if pane.1 * pane.2 > best.1 * best.2 {
+      best = pane
     }
   }
-  let dir = if best_cols * 2 > best_rows * 5 { "right" } else { "below" }
-  Some((best_id, dir))
+  let (id, cols, rows) = best
+  Some((id, if cols * 2 > rows * 5 { "right" } else { "below" }))
 }
 
 ///|
