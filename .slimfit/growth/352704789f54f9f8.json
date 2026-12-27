@@ -1,0 +1,10 @@
+{
+  "tree": "b7723dba6f27d1e4f8e198b2cce7b4f3b6b1d474+d1fba762150c532c",
+  "lines": 147,
+  "serves": "list folds closed reports and shows how long one awaits review, list --all, wait ends with the exact stop command, workers started at once fill live tabs with unique names; and tide-cli skeleton 49 to 58, which is 142 of the lines",
+  "considered": "The unused skeleton words code (tide-cli writes it back), the live tab layout and its file lock, the early-report cases of launch and report, history and Crew::workers",
+  "reviewer": "claude-code:a610337f55ce55cc7:claude-opus-5-6",
+  "author": "codex:ringmaster-45:gpt-6.3-astra",
+  "cut": "The hand-declared --json, tend_all's extra layout read, awaiting review in stats, list's separate paths, wait's RINGMASTER_DB shortcut, the migration's query of changes",
+  "answer": "All cut, in cababae, e907cd6, f4ccbd0, d553bb3; the four bugs named were fixed with them"
+}
