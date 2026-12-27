@@ -1,0 +1,34 @@
+{
+  "tree": "abafb6d631bdad831fba941b640cd303b8540e28+d1fba762150c532c",
+  "picker": "claude-code:a576dfb4987e19888:claude-opus-5-6",
+  "author": "codex:ringmaster-45:gpt-6.3-astra",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:1030:6: replace working is Some(_) with true in Crew::hand_over [m-f5a398d34d3c7b02]",
+        "why": "The hand-over test covers only a launch that keeps its pane. Nothing in the change shows the old pane is left alone when the launch was abandoned.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/crew.mbt:1223:8: replace worker.state is (\"queued\" | \"stopped\" | \"exited\") || worker.done_and_closed() with false in Crew::listening [m-30badbb423064f9c]",
+        "why": "No test in the change tells a worker whose pane is closed, so the prompt refusal could turn into a wait or a different error unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crew/crew.mbt:389:32: replace * with / in place [m-58eeef374b5df32f]",
+        "why": "The new placement test asserts only a split to the right; this makes nearly every pane split right, so only a test of the below side notices.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/service.mbt:88:12: replace json is Object(fields) with false in handle [m-93d2d840848d71d0]",
+        "why": "show now adds the task and screen inside this guard, while the show assertions in the change check only the state and result.",
+        "outcome": "unviable",
+        "first_outcome": "unviable"
+      }
+    ]
+  },
+  "added_lines": 513
+}
