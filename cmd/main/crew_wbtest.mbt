@@ -507,7 +507,7 @@ async test "wait ends with all the open reports and a stop command, even on time
 }
 
 ///|
-/// Run an action after Rex creates the pane but before it answers start.
+/// Run an action after Rex creates the pane but before it returns its id.
 async fn CrewEnv::while_opening(self : CrewEnv, action : String) -> CrewEnv {
   let bin = "\{self.standin}/bin"
   let real = @fs.realpath("tests/standins/rex")
@@ -518,7 +518,7 @@ async fn CrewEnv::while_opening(self : CrewEnv, action : String) -> CrewEnv {
       $|#!/bin/sh
       $|set -e
       $|'\{real}' "$@"
-      $|if [ "$1 $2" = 'window new' ]; then
+      $|if [ "$1 $2" = 'window new' ] || [ "$1" = split ]; then
       $|  \{action}
       $|fi
     ),
@@ -736,23 +736,44 @@ async test "wait nudges a pane that is idle with no report, then says silent" {
 }
 
 ///|
+async fn CrewEnv::limited_mover(self : CrewEnv) -> Unit {
+  self.set_picks("codex codex-1\nagy agy-1\n")
+  let started = self.ok([
+    "start", "--crew", "login page", "--name", "mover", "--task", "Big refactor",
+  ])
+  assert_eq(obj_str(started, "engine"), "codex")
+  assert_eq(obj_str(started, "account"), "codex-1")
+  assert_eq(obj_str(started, "block"), "block:1")
+  self.set_status("block:1", "idle")
+  self.set_screen(
+    "block:1", "Error: You've hit your usage limit. Try again later.\n",
+  )
+}
+
+///|
+async test "a limited worker reporting during handover keeps its old pane for tell" {
+  with_crew(env => {
+    env.limited_mover()
+    let report =
+      $|REX_BLOCK=block:1 '\{env.exe}' done 1 --result Ready --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/done"
+    let env = env.while_opening(report)
+    let answer = env.ok(["wait", "--timeout", "0"])
+    assert_eq(states(answer, "events"), ["mover:done"])
+    let event = as_obj(obj_arr(answer, "events")[0])
+    assert_eq(obj_str(event, "block"), "block:1")
+    assert_eq(obj_str(event, "result"), "Ready")
+    assert_true(env.block_exists("block:1"))
+    assert_false(env.block_exists("block:2"))
+    assert_true(env.calls().contains("rex block close block:2"))
+    env.ok(["tell", "mover", "--text", "Check it again."]) |> ignore
+    assert_true(env.sent("block:1").contains("Check it again."))
+  })
+}
+
+///|
 async test "wait restarts a limited worker on the next pick" {
   with_crew(env => {
-    env.set_picks("codex codex-1\nagy agy-1\n")
-    let (code, out, err) = env.run([
-      "start", "--crew", "login page", "--name", "mover", "--task", "Big refactor",
-    ])
-    assert_eq((code, err), (0, ""))
-    let started = parse_obj(out)
-    assert_eq(obj_str(started, "engine"), "codex")
-    assert_eq(obj_str(started, "account"), "codex-1")
-    assert_eq(obj_str(started, "block"), "block:1")
-
-    env.set_status("block:1", "idle")
-    env.set_screen(
-      "block:1", "Error: You've hit your usage limit. Try again later.\n",
-    )
-
+    env.limited_mover()
     let mut wait_res : (Int32, String, String) = (-1, "", "")
     @async.with_task_group(group => {
       let waiter = group.spawn(() => env.run(["wait", "--timeout", "10"]))
