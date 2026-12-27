@@ -228,6 +228,7 @@ async test "list folds only closed reports into one last line unless asked for a
     assert_true(words.contains("after api (queued)"), msg=words)
     assert_true(words.has_suffix("\n2 done, panes closed: db, docs"), msg=words)
     let all = env.ok(["list", "--all"])
+    assert_eq(all.keys().to_array(), ["workers"])
     assert_eq(states(all, "workers"), [
       "db:done", "api:queued", "ui:queued", "docs:done", "tests:done", "review:asking",
     ])
@@ -235,6 +236,57 @@ async test "list folds only closed reports into one last line unless asked for a
     assert_eq(words.split("\n").count(), 6, msg=words)
     assert_true(words.has_prefix("worker 1 \"db\": done"), msg=words)
     assert_true(env.words(["list", "--help"]).contains("--all"))
+  })
+}
+
+///|
+async test "list drops a wholly closed crew and an empty list says no tasks" {
+  with_crew(env => {
+    assert_eq(env.words(["list"]), "no tasks")
+    env.planned("=== api\n\nBuild.") |> ignore
+    env.ok(["done", "api", "--result", "Built"]) |> ignore
+    env.ok(["stop", "--worker", "api"]) |> ignore
+    assert_eq(env.words(["list"]), "no tasks")
+    assert_eq(env.words(["list", "--all"]), "no tasks")
+    assert_eq(env.ok(["list"])["closed"], Json::number(0))
+    let all : Json = { "workers": [] }
+    assert_eq(Json::object(env.ok(["list", "--all"])), all)
+    env.ok(["start", "--crew", "other", "--name", "ui", "--task", "Draw."])
+    |> ignore
+    let listed = env.ok(["list"])
+    assert_eq(states(listed, "workers"), ["ui:working"])
+    assert_eq(obj_arr(listed, "closed_names"), [])
+    assert_eq(states(env.ok(["list", "--all"]), "workers"), ["ui:working"])
+  })
+}
+
+///|
+async test "a queued start names what it waits for and no tab" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.") |> ignore
+    let words = env.words([
+      "start", "--crew", "shop", "--name", "ui", "--after", "api", "--task", "Draw.",
+    ])
+    assert_eq(words, "worker 2 \"ui\": queued, after api (working)")
+    assert_eq(env.opened().length(), 1)
+  })
+}
+
+///|
+async test "list tends a working worker alongside an open report without listing tabs" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.\n\n=== ui\n\nDraw.") |> ignore
+    env.ok(["done", "api", "--result", "Built."]) |> ignore
+    @fs.write_text(
+      "\{env.standin}/block:2.process",
+      "{\"last_exit\":{\"exit_code\":1}}",
+    )
+    let before = env.calls().length()
+    assert_eq(states(env.ok(["list"]), "workers"), ["api:done", "ui:exited"])
+    let calls = env.calls()[before:].to_owned()
+    assert_true(calls.contains("rex block call -b block:1 size"), msg=calls)
+    assert_false(calls.contains("rex window ls"), msg=calls)
+    assert_true(env.block_exists("block:1"))
   })
 }
 
@@ -270,7 +322,7 @@ async test "a report survives closing its pane in Rex, and a Rex outage leaves i
 }
 
 ///|
-async test "an open report awaits review from its latest report, including in a version 6 store" {
+async test "a version 6 store uses only the last run end for the report age" {
   with_crew(env => {
     let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())
     let at = @env.now().reinterpret_as_int64() - 5410000L
@@ -280,20 +332,15 @@ async test "an open report awaits review from its latest report, including in a 
         [],
       )
       tx.execute(
-        "INSERT INTO runs (worker, engine, started_at, resumed_at, ended_at, outcome) VALUES (1, 'codex', 1, 1, ?, 'done'), (2, 'codex', 1, 1, ?, 'done')",
-        [Int64(at - 900000L), Int64(at - 300000L)],
+        "INSERT INTO runs (worker, engine, started_at, resumed_at, ended_at, outcome) VALUES (1, 'codex', 1, 1, ?, 'limited'), (1, 'codex', 1, 1, ?, 'done'), (2, 'codex', 1, 1, ?, 'done')",
+        [Int64(at - 900000L), Int64(at), Int64(at - 300000L)],
       )
-      // The report was revised after the run ended. A later edit is not
-      // another report. For the second worker only its run survives.
-      tx.execute(
-        (
-          #|INSERT INTO changes (at, kind, id, "from", "to") VALUES
-          #|(strftime('%Y-%m-%dT%H:%M:%fZ', ? / 1000.0, 'unixepoch'), 'worker', '1',
-          #|'{"state":"done","result":"First"}', '{"state":"done","result":"Built it"}'),
-          #|(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'worker', '1',
-          #|'{"state":"done","result":"Built it"}', '{"state":"done","result":"Built it","kind":"api"}')
-        ),
-        [Int64(at)],
+      // A later revision in the change log does not change the run end.
+      tx.change(
+        kind="worker",
+        id="1",
+        from=Some({ "state": "done", "result": "First" }),
+        to=Some({ "state": "done", "result": "Built it" }),
       )
     })
     |> ignore

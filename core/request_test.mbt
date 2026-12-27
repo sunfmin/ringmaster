@@ -1,4 +1,10 @@
 ///|
+test "a list request without all defaults to folding closed reports" {
+  let request : @core.Request = @json.from_json({ "command": "list" })
+  assert_eq(request, List(all=false))
+}
+
+///|
 test "every command's request reads back as it was written" {
   let requests : Array[@core.Request] = [
     Start(

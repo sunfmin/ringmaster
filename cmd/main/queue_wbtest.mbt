@@ -362,6 +362,12 @@ async test "take gives another pane the crew, and its wait goes on with it" {
     let answer = env.relay(["db", "api", "ui"], rex_block=heir)
     assert_eq(states(answer, "events"), ["db:done", "api:done", "ui:done"])
     assert_true(env.block_exists(heir))
+    let (code, out, err) = env.run(["stop", "--worker", "db"], rex_block=heir)
+    assert_eq((code, err), (0, ""), msg=out)
+    let taken = env.ok(["take", "--crew", "shop"])
+    assert_eq(states(taken, "workers"), ["api:done", "ui:done"])
+    assert_eq(taken["closed"], Json::number(1))
+    assert_eq(obj_arr(taken, "closed_names"), [Json::string("db")])
   })
 }
 

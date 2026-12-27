@@ -744,27 +744,27 @@ fn Worker::done_and_closed(self : Worker) -> Bool {
 /// `list`: the tasks of each crew with one unfinished or a pane open.
 fn Crew::list(self : Crew, all~ : Bool) -> @core.Answer raise {
   let workers = self.mine(when="state != 'stopped'")
-  let live = workers.filter(w => !w.done_and_closed()).map(w => w.crew)
-  let shown = []
+  let open = []
   let closed = []
   for worker in workers {
-    if !live.contains(worker.crew) {
-      continue
-    }
-    if !all && worker.done_and_closed() {
-      closed.push(Json::string(worker.name))
+    if worker.done_and_closed() {
+      closed.push(worker)
     } else {
-      shown.push(self.json(worker))
+      open.push(worker)
     }
   }
-  if all {
-    return said({ "workers": Json::array(shown) })
+  let crews = open.map(w => w.crew)
+  let active = (w : Worker) => crews.contains(w.crew)
+  let shown = if all { workers.filter(active) } else { open }
+  let answer : Map[String, Json] = {
+    "workers": Json::array(shown.map(w => self.json(w))),
   }
-  said({
-    "workers": Json::array(shown),
-    "closed": ToJson::to_json(closed.length()),
-    "closed_names": Json::array(closed),
-  })
+  if !all {
+    let names = closed.filter(active).map(w => w.name)
+    answer["closed"] = ToJson::to_json(names.length())
+    answer["closed_names"] = ToJson::to_json(names)
+  }
+  said(Json::object(answer))
 }
 
 ///|
@@ -986,20 +986,8 @@ async fn Crew::tend_all(self : Crew) -> Unit {
   let workers = self.mine(
     when="state NOT IN ('stopped', 'queued', 'exited') AND (state != 'done' OR block != '')",
   )
-  // One layout read per poll covers every visible report.
-  let visible = if workers.any(w => w.state == "done") {
-    tabs() catch {
-      error => if @async.is_being_cancelled() { raise error } else { [] }
-    }
-  } else {
-    []
-  }
   @async.with_task_group(group => {
     for worker in workers {
-      if worker.state == "done" &&
-        visible.any(tab => tab.1.contains(worker.block)) {
-        continue
-      }
       group.spawn_bg(() => {
         self.tend(worker) catch {
           error => if @async.is_being_cancelled() { raise error }
