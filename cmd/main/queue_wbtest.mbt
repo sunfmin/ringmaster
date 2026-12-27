@@ -375,6 +375,7 @@ async test "no quota with nothing at work is exit 42, and the task stays queued"
     // The report not told yet comes first; a refusal would hide it.
     let answer = env.relay([])
     assert_eq(states(answer, "events"), ["db:done"])
+    assert_true(answer.contains("stop_command"))
     assert_eq(states(answer, "queued"), ["api:queued", "ui:queued"])
     let (code, out, err) = env.run(["wait", "--all", "--timeout", "15"])
     assert_eq((code, err), (42, ""), msg=out)
@@ -384,6 +385,10 @@ async test "no quota with nothing at work is exit 42, and the task stays queued"
     }
     assert_eq(faults[0].code, NoEngine)
     assert_eq(obj_str(env.listed("api"), "state"), "queued")
+    let refusal = env.words(["wait"], exit=42)
+    assert_false(refusal.contains("ringmaster stop"), msg=refusal)
+    let help = env.words(["wait", "--help"])
+    assert_true(help.contains("A refusal has no reminder"), msg=help)
 
     // Quota back, the same wait goes on.
     env.set_picks("agy agy-1\n")

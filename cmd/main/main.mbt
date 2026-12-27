@@ -203,9 +203,9 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|It has no time limit of its own. Where your shell tool has one, run it in the background, or give a `--timeout` under it and run it again.
           #|
-          #|Answers each worker with news and its report whole, then who still works. With none at work and none that can start, it answers at once, naming the queued ones and what each waits for. With no quota left on any engine and none at work, it is refused `no_engine`; the tasks stay queued. A wait that times out answers `no news`, exit 19.
+          #|Answers each worker with news and its report whole, then who still works. With none at work and none that can start, it answers at once, naming the queued ones and what each waits for. With no news, no quota and none at work, it refuses with `no_engine` and leaves the tasks queued. A wait that times out answers `no news`, exit 19.
           #|
-          #|Each answer ends with all your workers awaiting review and the exact `ringmaster stop --worker …` command to close their panes. Even a timeout includes them. Read each report first. You can still use `ringmaster tell` for follow-up. A report never closes a pane.
+          #|When workers await review, a successful wait or timeout ends with their names and the exact `ringmaster stop --worker …` command to close their panes. A refusal has no reminder. Read each report first. You can still use `ringmaster tell` for follow-up. A report never closes a pane.
           #|
           #|In JSON, `awaiting_review` lists their ids and names. With none open the list is empty and `stop_command` is absent. See [states](help:states) for what to do next.
         ),

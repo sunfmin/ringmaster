@@ -33,7 +33,7 @@ It needs Rex and at least one engine. `stablehand` is optional: with it, workers
 
 Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
 
-`ringmaster wait` delivers each report once. While any finished worker still has a pane, each answer ends with their names and the exact command to close those panes. You can send a worker back with `ringmaster tell` until you explicitly stop it.
+`ringmaster wait` delivers each report once. If finished workers still have panes, a successful wait or timeout ends with their names and the exact command to close those panes. A refusal such as `no_engine` omits this reminder. You can send a worker back with `ringmaster tell` until you explicitly stop it.
 
 ## Use
 
