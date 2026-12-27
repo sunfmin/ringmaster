@@ -81,12 +81,19 @@ pub let migrations : Array[String] = [
     #|  at INTEGER NOT NULL
     #|);
   ),
-  // The latest report can come after the run stopped counting work.
-  // Before this step, the end of the last run is the best time we have.
+  // A revision can arrive after the run ended. Use the last report
+  // change while it survives, then the run's end for pruned history.
   (
     #|ALTER TABLE workers ADD COLUMN reported_at INTEGER;
-    #|UPDATE workers SET reported_at = (
-    #|  SELECT ended_at FROM runs WHERE worker = workers.id ORDER BY id DESC LIMIT 1
+    #|WITH reports(worker, at) AS (
+    #|  SELECT CAST(id AS INTEGER), MAX(unixepoch(at, 'subsec')) FROM changes
+    #|  WHERE kind = 'worker' AND "to" ->> 'state' = 'done'
+    #|    AND ("from" ->> 'state' IS NOT 'done' OR "from" ->> 'result' IS NOT "to" ->> 'result')
+    #|  GROUP BY id
+    #|)
+    #|UPDATE workers SET reported_at = COALESCE(
+    #|  (SELECT CAST(round(at * 1000) AS INTEGER) FROM reports WHERE worker = workers.id),
+    #|  (SELECT ended_at FROM runs WHERE worker = workers.id ORDER BY id DESC LIMIT 1)
     #|) WHERE state = 'done';
   ),
 ]

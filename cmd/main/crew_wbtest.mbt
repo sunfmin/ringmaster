@@ -277,7 +277,19 @@ async test "an open report awaits review from its latest report, including in a 
         [],
       )
       tx.execute(
-        "INSERT INTO runs (worker, engine, started_at, resumed_at, ended_at, outcome) VALUES (1, 'codex', 1, 1, ?, 'done')",
+        "INSERT INTO runs (worker, engine, started_at, resumed_at, ended_at, outcome) VALUES (1, 'codex', 1, 1, ?, 'done'), (2, 'codex', 1, 1, ?, 'done')",
+        [Int64(at - 900000L), Int64(at - 300000L)],
+      )
+      // The report was revised after the run ended. A later edit is not
+      // another report. For the second worker only its run survives.
+      tx.execute(
+        (
+          #|INSERT INTO changes (at, kind, id, "from", "to") VALUES
+          #|(strftime('%Y-%m-%dT%H:%M:%fZ', ? / 1000.0, 'unixepoch'), 'worker', '1',
+          #|'{"state":"done","result":"First"}', '{"state":"done","result":"Built it"}'),
+          #|(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'worker', '1',
+          #|'{"state":"done","result":"Built it"}', '{"state":"done","result":"Built it","kind":"api"}')
+        ),
         [Int64(at)],
       )
     })
@@ -304,7 +316,9 @@ async test "an open report awaits review from its latest report, including in a 
     let api = as_obj(obj_arr(log, "workers")[0])
     assert_eq(api["reported_at"], Json::number(at.to_double()))
     assert_eq(obj_str(api, "result"), "Built it")
-    assert_eq(obj_str(as_obj(obj_arr(log, "workers")[1]), "result"), "Migrated")
+    let db = as_obj(obj_arr(log, "workers")[1])
+    assert_eq(obj_str(db, "result"), "Migrated")
+    assert_eq(db["reported_at"], Json::number((at - 300000L).to_double()))
     let words = env.words(["done", "1", "--result", "Revised"])
     assert_true(
       words.contains("awaiting review (pane open, reported "),
