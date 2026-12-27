@@ -49,7 +49,7 @@ See [GLOSSARY.md](GLOSSARY.md) for terms, and [the skill](skills/ringmaster/SKIL
 
 The director reviews the crew's commits, runs `./gate.sh` once and pushes the default branch when the gate is green. Keep work for later in a GitHub issue. See `tide-cli help all` for how to build the tool.
 
-Release only when the owner asks. Use `packaging/release.sh` and the workflow in `sunfmin/homebrew-tap`.
+Only when the owner asks for a release, run `sendoff plan ringmaster`. Review the commits, versions, order and any refusals, then run `sendoff run <plan id>`.
 
 ## License
 
