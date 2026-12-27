@@ -1016,23 +1016,39 @@ async test "two workers given one --file both start: it is noted, and each is to
 }
 
 ///|
-async test "no_worker refusal" {
+async test "no_worker refusal is immediate and tell touches no pane" {
   with_crew(env => {
-    let (code, out, err) = env.run(["show", "ghost"])
-    assert_eq((code, err), (40, ""))
-    let answer : @core.Answer = @json.from_json(@json.parse(out))
-    guard answer is Refused(faults~, ..) && faults.length() == 1 else {
-      fail("not one fault: \{out}")
+    let refused = async fn(args : Array[String]) {
+      let before = env.calls().length()
+      let (code, out, err) = @async.with_timeout(5000, () => env.run(args))
+      assert_eq((code, err), (40, ""), msg=out)
+      let answer : @core.Answer = @json.from_json(@json.parse(out))
+      guard answer is Refused(faults~, ..) && faults.length() == 1 else {
+        fail("not one fault: \{out}")
+      }
+      assert_eq(faults[0].code, NoWorker)
+      assert_eq(env.calls()[before:].to_owned(), "", msg=args.join(" "))
     }
-    assert_eq(faults[0].code, NoWorker)
+    refused(["show", "ghost"])
+    refused(["tell", "999", "--text", "hello"])
 
-    let (code, out, err) = env.run(["tell", "999", "--text", "hello"])
-    assert_eq((code, err), (40, ""))
-    let answer : @core.Answer = @json.from_json(@json.parse(out))
-    guard answer is Refused(faults~, ..) && faults.length() == 1 else {
-      fail("not one fault: \{out}")
+    env.planned("\{chain}\n\n=== docs\n\nWrite docs.") |> ignore
+    env.ok(["done", "docs", "--result", "Written"]) |> ignore
+    env.ok(["stop", "--worker", "docs"]) |> ignore
+    @fs.write_text(
+      "\{env.standin}/block:1.process",
+      "{\"last_exit\":{\"exit_code\":1}}",
+    )
+    assert_eq(states(env.ok(["list"]), "workers"), [
+      "db:exited", "api:queued", "ui:queued",
+    ])
+    // The exited pane still shows a dialog. No key should answer it.
+    env.set_screen("block:1", "Trust this folder?\n› 1. Trust and continue\n")
+    for name in ["api", "docs", "db"] {
+      refused(["tell", name, "--text", "hello"])
     }
-    assert_eq(faults[0].code, NoWorker)
+    env.ok(["stop", "--worker", "db"]) |> ignore
+    refused(["tell", "db", "--text", "hello"])
   })
 }
 
