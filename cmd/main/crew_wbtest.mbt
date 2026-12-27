@@ -383,6 +383,46 @@ async test "wait ends with all the open reports and a stop command, even on time
 }
 
 ///|
+async test "a worker reporting before Rex answers start keeps its pane and one event" {
+  with_crew(env => {
+    let bin = "\{env.standin}/bin"
+    let real = @fs.realpath("tests/standins/rex")
+    @fs.mkdir(bin)
+    // Hold Rex's reply while the new pane reports and its director reads it.
+    @fs.write_text(
+      "\{bin}/rex",
+      (
+        $|#!/bin/sh
+        $|set -e
+        $|'\{real}' "$@"
+        $|if [ "$1 $2" = 'window new' ]; then
+        $|  REX_BLOCK=block:1 '\{env.exe}' done 1 --result Ready --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/done"
+        $|  '\{env.exe}' wait --timeout 0 --db "$RINGMASTER_DB" --json >"$STANDIN_DIR/wait"
+        $|fi
+      ),
+      create_mode=CreateOrTruncate,
+      permission=0o755,
+    )
+    let env = { ..env, path: "\{bin}:\{env.path}", }
+    let started = env.ok([
+      "start", "--crew", "shop", "--name", "fast", "--task", "Report.",
+    ])
+    assert_true(env.block_exists("block:1"))
+    assert_eq(obj_str(started, "block"), "block:1")
+    assert_eq(obj_str(started, "result"), "Ready")
+    assert_eq(obj_str(started, "engine"), "codex")
+    let first = parse_obj(env.read_opt("wait"))
+    assert_eq(states(first, "events"), ["fast:done"])
+    assert_eq(obj_str(first, "stop_command"), "ringmaster stop --worker 1")
+    let again = env.ok(["wait"])
+    assert_eq(obj_arr(again, "events"), [])
+    assert_eq(obj_str(again, "stop_command"), "ringmaster stop --worker 1")
+    env.ok(["tell", "fast", "--text", "One more."]) |> ignore
+    assert_true(env.sent("block:1").contains("One more."))
+  })
+}
+
+///|
 async test "done then wait tells the event once" {
   with_crew(env => {
     let (code, _, err) = env.run([

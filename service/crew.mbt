@@ -208,9 +208,10 @@ fn Crew::set(
   sets : String,
   params : Array[@moondb.Value],
   when~ : String = "1",
+  args~ : Array[@moondb.Value] = [],
 ) -> Bool raise {
   let (held, _) = self.store.write(dry_run=false, tx => {
-    change(tx, id, sets, params, when~)
+    change(tx, id, sets, params, when~, args~)
   })
   held
 }
@@ -223,9 +224,10 @@ fn change(
   sets : String,
   params : Array[@moondb.Value],
   when~ : String,
+  args~ : Array[@moondb.Value] = [],
 ) -> Bool raise {
   let read = "SELECT \{columns} FROM workers WHERE id = ?"
-  guard tx.query("\{read} AND (\{when})", [Int64(id)]) is [row, ..] else {
+  guard tx.query("\{read} AND (\{when})", [Int64(id), ..args]) is [row, ..] else {
     return false
   }
   let before = worker_of(row)
@@ -296,9 +298,12 @@ async fn Crew::launch(
     .filter(w => w.crew == worker.crew)
     .map(w => w.block)
   let (block, tab) = open_pane(panes, worker, argv)
-  let working = self.set(
+  // The worker may already have reported from this pane. Preserve both
+  // its report and whether the director has read it.
+  let kept = self.set(
     worker.id,
-    "state = 'working', told = 0, block = ?, engine = ?, model = ?, account = ?, nudged = 0, idle_since = NULL, presses = 0, started_at = ?",
+    "state = CASE WHEN state = 'starting' THEN 'working' ELSE state END, told = CASE WHEN state = 'starting' THEN 0 ELSE told END, " +
+    "block = ?, engine = ?, model = ?, account = ?, nudged = 0, idle_since = NULL, presses = 0, started_at = ?",
     [
       Text(block),
       Text(picked.engine.name()),
@@ -306,9 +311,10 @@ async fn Crew::launch(
       nullable(picked.account),
       Int64(now()),
     ],
-    when="state = 'starting'",
+    when="state = 'starting' OR (block = ? AND state IN ('done', 'asking', 'working'))",
+    args=[Text(block)],
   )
-  if !working {
+  if !kept {
     close_pane(block)
     return None
   }
@@ -845,7 +851,9 @@ const MUTE : Int64 = 30000
 async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
   let id = worker.id
   if worker.state == "done" && missing(worker.block) {
-    self.set(id, "block = ''", [], when="state = 'done' AND block != ''")
+    self.set(id, "block = ''", [], when="state = 'done' AND block = ?", args=[
+      Text(worker.block),
+    ])
     |> ignore
     return
   }
@@ -1260,10 +1268,15 @@ fn Crew::report(
   text : String,
 ) -> @core.Answer raise {
   let worker = self.find(name)
+  // A pane can report before Rex has returned its id to the launcher.
+  // A report sent on its behalf must never attach the director's pane.
+  let at : @moondb.Value = if state == "done" { Int64(now()) } else { Null }
+  let pane = @moondb.Value::Text(self.director)
   let set = self.set(
     worker.id,
-    "state = ?, result = ?, reported_at = ?, told = 0",
-    [Text(state), Text(text), if state == "done" { Int64(now()) } else { Null }],
+    "state = ?, result = ?, reported_at = ?, told = 0, " +
+    "block = CASE WHEN state = 'starting' AND ? NOT IN ('', director) THEN ? ELSE block END",
+    [Text(state), Text(text), at, pane, pane],
     when="state NOT IN ('queued', 'stopped')",
   )
   guard set else { raise gone(worker) }
