@@ -77,7 +77,7 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
       Tell(worker~, text=words, text_file~) =>
         crew.tell(worker, text(words, text_file, "--text", "--text-file"))
       List(all~) => {
-        crew.tend_all(crew.mine())
+        crew.tend_all()
         crew.list(all~)
       }
       Show(worker~) => {

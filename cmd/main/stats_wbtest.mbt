@@ -47,6 +47,14 @@ async test "each run keeps its time at work and its tokens, and stats compares t
     assert_eq(code, 0, msg=out)
     let told = as_obj(as_obj(obj_arr(parse_obj(out), "events")[0])["run"])
     assert_eq(obj_str(told, "model"), "gpt-9")
+    assert_eq(obj_str(told, "worker"), "1")
+    assert_eq(obj_str(told, "block"), "block:1")
+    assert_eq(told["run"], Json::number(1))
+    assert_eq(obj_str(told, "crew"), "login page")
+    assert_eq(obj_str(told, "account"), "codex-1")
+    for key in ["queued_at", "started_at", "ended_at", "report_age_seconds"] {
+      assert_true(told.get(key) is Some(Number(_, ..)), msg=key)
+    }
     let (code, out, _) = env.run(["stats", "--crew", "login page"])
     assert_eq(code, 0, msg=out)
     let answer = parse_obj(out)
@@ -69,6 +77,14 @@ async test "each run keeps its time at work and its tokens, and stats compares t
       (obj_str(row, "kind"), obj_str(row, "on")),
       ("bugfix", "codex/gpt-9 high"),
     )
+    env.ok(["stop", "--worker", "api"]) |> ignore
+    let log = env.ok(["log"])
+    let closed = as_obj(as_obj(obj_arr(log, "workers")[0])["run"])
+    assert_false(closed.contains("block"))
+    assert_false(closed.contains("report_age_seconds"))
+    told.remove("block")
+    told.remove("report_age_seconds")
+    assert_eq(Json::object(closed), Json::object(told))
   })
 }
 

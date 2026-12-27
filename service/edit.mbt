@@ -57,16 +57,12 @@ async fn Crew::edit(
     self.amend_live(id, edited, wish, tells~)
   }
   let warnings = self.shared(self.get(id))
-  let mut tab = None
-  if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
-    tab = self.begin(worker) catch {
-      Refuse(NoEngine, message~, ..) => {
-        warnings.push(Json::string(message))
-        None
-      }
-      error => raise error
+  let tab = self.start_ready(id) catch {
+    Refuse(NoEngine, message~, ..) => {
+      warnings.push(Json::string(message))
+      None
     }
-    self.settle(id)
+    error => raise error
   }
   self.warned(id, warnings, tab?)
 }

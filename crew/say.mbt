@@ -355,26 +355,12 @@ fn engine(worker : Json) -> String {
 /// The files a worker has, if it named any.
 fn claims(worker : Json) -> String {
   guard worker is { "files": Array([_, ..] as files), .. } else { return "" }
-  ", files " +
-  files
-  .map(file => {
-    match file {
-      String(file) => file
-      _ => ""
-    }
-  })
-  .join(" ")
+  ", files " + files.map(string).join(" ")
 }
 
 ///|
 /// The text of the field `name`; empty when it has none.
 fn text(json : Json, name : String) -> String {
-  match json {
-    Object(fields) =>
-      match fields.get(name) {
-        Some(String(text)) => text
-        _ => ""
-      }
-    _ => ""
-  }
+  guard json is Object(fields) else { return "" }
+  fields.get(name).map(string).unwrap_or("")
 }

@@ -188,6 +188,29 @@ async fn found(args : Array[String]) -> Array[String] {
 }
 
 ///|
+/// Runs, edits and answers use their selected column names as JSON keys.
+/// Worker ids are strings. Only a run awaiting review shows a pane and age.
+fn history(row : @moondb.Row) -> Json raise {
+  let fields : Map[String, Json] = Map([])
+  let review = row.by_name("outcome") is Some(Text("done")) &&
+    row.text_by("block") != ""
+  for i, key in row.columns {
+    match (key, row.values[i]) {
+      ("worker", _) => fields[key] = Json::string(row.int64(i).to_string())
+      ("block", _) if !review => ()
+      ("reported_at", value) =>
+        if review && !value.is_null() {
+          fields["report_age_seconds"] = report_age(row.int64(i))
+        }
+      (_, Null) => fields[key] = Json::null()
+      (_, Text(text)) => fields[key] = Json::string(text)
+      _ => fields[key] = Json::number(row.int64(i).to_double())
+    }
+  }
+  Json::object(fields)
+}
+
+///|
 /// The runs where `holds`, oldest first, as `stats` answers them.
 fn Crew::runs(
   self : Crew,
@@ -197,57 +220,13 @@ fn Crew::runs(
   self.store.read(tx => {
     tx
     .query(
-      "SELECT runs.id, worker, name, kind, runs.engine, COALESCE(runs.model, asked), effort, runs.account, outcome, rounds, " +
-      "(working_ms + CASE WHEN outcome = 'working' THEN \{now()} - resumed_at ELSE 0 END + 500) / 1000, " +
-      "calls, input, cached, written, output, runs.started_at, ended_at, created_at, crew, block, reported_at " +
+      "SELECT runs.id AS run, worker, name, kind, runs.engine, COALESCE(runs.model, asked) AS model, effort, runs.account, outcome, rounds, " +
+      "(working_ms + CASE WHEN outcome = 'working' THEN \{now()} - resumed_at ELSE 0 END + 500) / 1000 AS seconds, " +
+      "calls, input, cached, written, output, runs.started_at, ended_at, created_at AS queued_at, crew, block, reported_at " +
       "FROM runs JOIN workers ON workers.id = worker WHERE \{holds} ORDER BY runs.id",
       params,
     )
-    .map(row => {
-      let text = i => {
-        if row.is_null(i) {
-          Json::null()
-        } else {
-          Json::string(row.text(i))
-        }
-      }
-      let number = i => {
-        if row.is_null(i) {
-          Json::null()
-        } else {
-          Json::number(row.int64(i).to_double())
-        }
-      }
-      let json : Map[String, Json] = {
-        "run": number(0),
-        "worker": Json::string(row.int64(1).to_string()),
-        "name": text(2),
-        "kind": text(3),
-        "engine": text(4),
-        "model": text(5),
-        "effort": text(6),
-        "account": text(7),
-        "outcome": text(8),
-        "rounds": number(9),
-        "seconds": number(10),
-        "calls": number(11),
-        "input": number(12),
-        "cached": number(13),
-        "written": number(14),
-        "output": number(15),
-        "started_at": number(16),
-        "ended_at": number(17),
-        "queued_at": number(18),
-        "crew": text(19),
-      }
-      if row.text(8) == "done" && row.text(20) != "" {
-        json["block"] = text(20)
-        if !row.is_null(21) {
-          json["report_age_seconds"] = report_age(row.int64(21))
-        }
-      }
-      Json::object(json)
-    })
+    .map(history)
   })
 }
 

@@ -148,15 +148,23 @@ fn nullable(text : String?) -> @moondb.Value {
 }
 
 ///|
-/// Every worker of this director, oldest first.
-fn Crew::mine(self : Crew) -> Array[Worker] raise {
-  self.store.read(tx => {
-    tx
-    .query("SELECT \{columns} FROM workers WHERE director = ? ORDER BY id", [
-      Text(self.director),
-    ])
-    .map(worker_of)
-  })
+/// This director's workers in one snapshot, oldest first.
+fn Crew::workers(
+  self : Crew,
+  tx : @db.Tx,
+  when : String,
+) -> Array[Worker] raise {
+  tx
+  .query(
+    "SELECT \{columns} FROM workers WHERE director = ? AND (\{when}) ORDER BY id",
+    [Text(self.director)],
+  )
+  .map(worker_of)
+}
+
+///|
+fn Crew::mine(self : Crew, when~ : String = "1") -> Array[Worker] raise {
+  self.store.read(tx => self.workers(tx, when))
 }
 
 ///|
@@ -284,8 +292,8 @@ async fn Crew::launch(
     @async.sleep(50)
   }
   let panes = self
-    .mine()
-    .filter(w => w.crew == worker.crew && w.state != "stopped")
+    .mine(when="state != 'stopped' AND block != ''")
+    .filter(w => w.crew == worker.crew)
     .map(w => w.block)
   let (block, tab) = open_pane(panes, worker, argv)
   let working = self.set(
@@ -512,16 +520,14 @@ fn Crew::insert(
 let ready : String = "state = 'queued' AND NOT EXISTS (SELECT 1 FROM needs JOIN workers AS n ON n.id = needs.need WHERE needs.worker = workers.id AND n.state != 'done')"
 
 ///|
-/// This director's workers that can start now, oldest first.
-fn Crew::ready(self : Crew) -> Array[Worker] raise {
-  self.store.read(tx => {
-    tx
-    .query(
-      "SELECT \{columns} FROM workers WHERE director = ? AND \{ready} ORDER BY id",
-      [Text(self.director)],
-    )
-    .map(worker_of)
-  })
+/// Start just this worker if all its dependencies are done.
+async fn Crew::start_ready(self : Crew, id : Int64) -> String? {
+  guard self.mine(when="\{ready} AND id = \{id}") is [worker] else {
+    return None
+  }
+  let tab = self.begin(worker)
+  self.settle(id)
+  tab
 }
 
 ///|
@@ -554,7 +560,7 @@ async fn Crew::begin(self : Crew, worker : Worker) -> String? {
 /// not, for want of quota.
 async fn Crew::advance(self : Crew) -> Error? {
   let mut short : Error? = None
-  for worker in self.ready() {
+  for worker in self.mine(when=ready) {
     (self.begin(worker) |> ignore) catch {
       Refuse(NoEngine, ..) as error => short = Some(error)
       error => if @async.is_being_cancelled() { raise error }
@@ -592,11 +598,9 @@ async fn Crew::start(
   })
   let id = placed.unwrap_or_error()
   let warnings = self.shared(self.get(id))
-  let mut tab = None
-  if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
+  let tab = {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
-    tab = self.begin(worker)
-    self.settle(id)
+    self.start_ready(id)
   }
   self.warned(id, warnings, tab?)
 }
@@ -611,7 +615,7 @@ async fn Crew::plan(
   dir : String?,
 ) -> @core.Answer {
   let dir = directory(dir)
-  let known = self.mine().filter(w => w.state != "stopped").map(w => w.name)
+  let known = self.mine(when="state != 'stopped'").map(w => w.name)
   let plan = match @crew.parse_plan(text, known) {
     Ok(plan) => plan
     Err(faults) =>
@@ -699,10 +703,7 @@ async fn Crew::retry(
   }
   self.measure(id)
   close_pane(worker.block)
-  if self.ready().iter().find_first(w => w.id == id) is Some(worker) {
-    self.begin(worker) |> ignore
-    self.settle(id)
-  }
+  self.start_ready(id) |> ignore
   said(self.json(self.get(id)))
 }
 
@@ -728,7 +729,7 @@ fn no_crew(crew : String) -> Error {
   Refuse(
     NoWorker,
     message="no crew `\{crew}`",
-    fix="give the title its workers were started under: the name of their tab",
+    fix="give the original crew title, without an added tab number",
   )
 }
 
@@ -740,7 +741,7 @@ fn Worker::done_and_closed(self : Worker) -> Bool {
 ///|
 /// `list`: the tasks of each crew with one unfinished or a pane open.
 fn Crew::list(self : Crew, all~ : Bool) -> @core.Answer raise {
-  let workers = self.mine().filter(w => w.state != "stopped")
+  let workers = self.mine(when="state != 'stopped'")
   let live = workers.filter(w => !w.done_and_closed()).map(w => w.crew)
   let shown = []
   let closed = []
@@ -783,33 +784,13 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
         "SELECT worker, name, question, answer FROM answers JOIN workers ON workers.id = worker WHERE crew = ? ORDER BY answers.id",
         [Text(crew)],
       )
-      .map(row => {
-        let json : Json = {
-          "worker": Json::string(row.int64(0).to_string()),
-          "name": Json::string(row.text(1)),
-          "question": Json::string(row.text(2)),
-          "answer": Json::string(row.text(3)),
-        }
-        json
-      })
+      .map(history)
     let edits = tx
       .query(
-        "SELECT worker, name, what, edits.task FROM edits JOIN workers ON workers.id = worker WHERE crew = ? ORDER BY edits.id",
+        "SELECT worker, name, what, edits.task AS task_before FROM edits JOIN workers ON workers.id = worker WHERE crew = ? ORDER BY edits.id",
         [Text(crew)],
       )
-      .map(row => {
-        let json : Json = {
-          "worker": Json::string(row.int64(0).to_string()),
-          "name": Json::string(row.text(1)),
-          "what": Json::string(row.text(2)),
-          "task_before": if row.is_null(3) {
-            Json::null()
-          } else {
-            Json::string(row.text(3))
-          },
-        }
-        json
-      })
+      .map(history)
     (workers, answers, edits)
   })
   if workers.is_empty() {
@@ -996,11 +977,13 @@ async fn Crew::answer(
 }
 
 ///|
-/// Tends each of `workers` at once. One whose pane goes away meanwhile stops
-/// no other: the next look finds it gone.
-async fn Crew::tend_all(self : Crew, workers : Array[Worker]) -> Unit {
+/// Tend active panes together, skipping the crew's closed reports.
+async fn Crew::tend_all(self : Crew) -> Unit {
+  let workers = self.mine(
+    when="state NOT IN ('stopped', 'queued', 'exited') AND (state != 'done' OR block != '')",
+  )
   // One layout read per poll covers every visible report.
-  let visible = if workers.any(w => w.state == "done" && w.block != "") {
+  let visible = if workers.any(w => w.state == "done") {
     tabs() catch {
       error => if @async.is_being_cancelled() { raise error } else { [] }
     }
@@ -1010,7 +993,7 @@ async fn Crew::tend_all(self : Crew, workers : Array[Worker]) -> Unit {
   @async.with_task_group(group => {
     for worker in workers {
       if worker.state == "done" &&
-        (worker.block == "" || visible.any(tab => tab.1.contains(worker.block))) {
+        visible.any(tab => tab.1.contains(worker.block)) {
         continue
       }
       group.spawn_bg(() => {
@@ -1073,7 +1056,7 @@ async fn Crew::wait(
   let mut short = None
   let mut again = 0L
   for ;; {
-    self.tend_all(self.mine())
+    self.tend_all()
     if now() >= again {
       short = self.advance()
       again = if short is None { 0L } else { now() + 60000L }
@@ -1153,14 +1136,7 @@ fn Crew::news_of(
   short~ : Bool,
 ) -> News? raise {
   let (news, _) = self.store.write(dry_run=false, tx => {
-    let read = more => {
-      tx
-      .query(
-        "SELECT \{columns} FROM workers WHERE director = ? AND \{more} ORDER BY id",
-        [Text(self.director)],
-      )
-      .map(worker_of)
-    }
+    let read = more => self.workers(tx, more)
     let named = (w : Worker) => ids.is_empty() || ids.contains(w.id)
     let all_working = read("state IN ('working', 'starting')")
     // With no quota (`short`), one that is ready goes nowhere.
