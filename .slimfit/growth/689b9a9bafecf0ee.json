@@ -1,0 +1,10 @@
+{
+  "tree": "e398153bc6c7bfd309a523806cd05229674281cf+97de9bda72575313",
+  "lines": 133,
+  "serves": "Felix, 2026-12-28: a worker can be started under a rolesmith role",
+  "considered": "rolesmith prompt inlined in the brief (skills unreadable, required roles repeated, rev not kept over a retry) and rolesmith use in the shared directory (gives every worker every role)",
+  "reviewer": "ringmaster-97",
+  "author": "claude-ringmaster-roles",
+  "cut": "one builder for repeatable options; derived Default for the empty edit; flatten for the plan's roles; one array of role names in roles.mbt; one list formatter in say.mbt",
+  "answer": "made the option builder, the derived Default, the flatten and the list formatter, 159 to 133 lines; roles.mbt keeps its loop over the two keys, flattened with guards, as concatenating saves nothing; worker_of's split is as wish's beside it"
+}

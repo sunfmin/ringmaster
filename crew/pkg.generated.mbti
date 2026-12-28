@@ -69,6 +69,7 @@ pub(all) struct Planned {
   after : Array[String]
   engines : Array[Choice]
   kind : String
+  roles : Array[String]
   task : String
 }
 

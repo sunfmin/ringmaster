@@ -13,4 +13,5 @@
 - **Queued**: A task with no pane yet, started by a running `wait` as soon as all it comes after are `done`.
 - **Choice**: An engine, with a model if any (`claude/opus`), a task may run on; the director gives them in order of preference.
 - **Run**: One engine's go at a task, with its time at work and its tokens; a task handed over or retried has several.
+- **Role**: What an agent of one kind of work must know, kept by `rolesmith`; a worker started with `--role` is told to read its files, installed for that worker alone, before its task.
 - **Kind**: A word for what sort of task it is (`tests`, `bugfix`), within which `ringmaster stats` compares runs.

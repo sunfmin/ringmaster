@@ -31,6 +31,8 @@ To queue many tasks with what each comes after, and leave them to run, use `ring
 
 It needs Rex and at least one engine. `stablehand` is optional: with it, workers run on any of several accounts and their quota is known; without it, or for an engine it keeps no account of, on the engine's own login.
 
+`ringmaster start --role felix/coder` starts a worker under a [rolesmith](https://github.com/sunfmin/rolesmith) role: it reads the role's rules before its task, and the other workers are not given them. `rolesmith` is needed only for this.
+
 Workers report back into the same store using `ringmaster done <worker> --result "..."` or `ringmaster ask <worker> --question "..."`.
 
 `ringmaster wait` delivers each report once. If finished workers still have panes, a successful wait or timeout ends with their names and the exact command to close those panes. A refusal such as `no_engine` omits this reminder. You can send a worker back with `ringmaster tell` until you explicitly stop it.

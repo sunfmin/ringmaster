@@ -6,7 +6,7 @@
 #derive(Eq, Debug)
 pub(all) enum Request {
   /// `start`, as `--help` says.
-  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, kind~ : String?, after~ : Array[String])
+  Start(crew~ : String, name~ : String, task~ : String?, task_file~ : String?, engine~ : Array[String], file~ : Array[String], dir~ : String?, kind~ : String?, role~ : Array[String], after~ : Array[String])
   /// `plan`, as `--help` says.
   Plan(crew~ : String, plan_file~ : String, dir~ : String?)
   /// `wait`, as `--help` says.
@@ -20,7 +20,7 @@ pub(all) enum Request {
   /// `stop`, as `--help` says.
   Stop(worker~ : Array[String], all~ : Bool)
   /// `edit`, as `--help` says.
-  Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?)
+  Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?, role~ : Array[String])
   /// `retry`, as `--help` says.
   Retry(worker~ : String, engine~ : Array[String])
   /// `take`, as `--help` says.
@@ -56,8 +56,8 @@ pub(all) enum DbVerb {
 /// its fields beside them, an optional field `null` when `None`.
 pub impl ToJson for Request with fn to_json(self) {
   match self {
-    Start(crew~, name~, task~, task_file~, engine~, file~, dir~, kind~, after~) =>
-      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", ToJson::to_json(engine)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir)), ("kind", @help.nullable(kind)), ("after", ToJson::to_json(after))])
+    Start(crew~, name~, task~, task_file~, engine~, file~, dir~, kind~, role~, after~) =>
+      @help.tagged("start", [("crew", ToJson::to_json(crew)), ("name", ToJson::to_json(name)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("engine", ToJson::to_json(engine)), ("file", ToJson::to_json(file)), ("dir", @help.nullable(dir)), ("kind", @help.nullable(kind)), ("role", ToJson::to_json(role)), ("after", ToJson::to_json(after))])
     Plan(crew~, plan_file~, dir~) =>
       @help.tagged("plan", [("crew", ToJson::to_json(crew)), ("plan_file", ToJson::to_json(plan_file)), ("dir", @help.nullable(dir))])
     Wait(worker~, all~, timeout~) =>
@@ -68,8 +68,8 @@ pub impl ToJson for Request with fn to_json(self) {
     Show(worker~) => @help.tagged("show", [("worker", ToJson::to_json(worker))])
     Stop(worker~, all~) =>
       @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all))])
-    Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~) =>
-      @help.tagged("edit", [("worker", ToJson::to_json(worker)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("file", ToJson::to_json(file)), ("after", ToJson::to_json(after)), ("no_after", ToJson::to_json(no_after)), ("engine", ToJson::to_json(engine)), ("kind", @help.nullable(kind))])
+    Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~, role~) =>
+      @help.tagged("edit", [("worker", ToJson::to_json(worker)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("file", ToJson::to_json(file)), ("after", ToJson::to_json(after)), ("no_after", ToJson::to_json(no_after)), ("engine", ToJson::to_json(engine)), ("kind", @help.nullable(kind)), ("role", ToJson::to_json(role))])
     Retry(worker~, engine~) =>
       @help.tagged("retry", [("worker", ToJson::to_json(worker)), ("engine", ToJson::to_json(engine))])
     Take(crew~) => @help.tagged("take", [("crew", ToJson::to_json(crew))])
@@ -95,7 +95,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
   let fields = @help.Fields::new(json, path)
   let request : Request = match (fields.command(), fields.verb()) {
     ("start", None) =>
-      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.need("engine"), file=fields.need("file"), dir=fields.optional("dir"), kind=fields.optional("kind"), after=fields.need("after"))
+      Start(crew=fields.need("crew"), name=fields.need("name"), task=fields.optional("task"), task_file=fields.optional("task_file"), engine=fields.need("engine"), file=fields.need("file"), dir=fields.optional("dir"), kind=fields.optional("kind"), role=fields.need("role"), after=fields.need("after"))
     ("plan", None) =>
       Plan(crew=fields.need("crew"), plan_file=fields.need("plan_file"), dir=fields.optional("dir"))
     ("wait", None) =>
@@ -107,7 +107,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("stop", None) =>
       Stop(worker=fields.need("worker"), all=fields.or("all", false))
     ("edit", None) =>
-      Edit(worker=fields.need("worker"), task=fields.optional("task"), task_file=fields.optional("task_file"), file=fields.need("file"), after=fields.need("after"), no_after=fields.or("no_after", false), engine=fields.need("engine"), kind=fields.optional("kind"))
+      Edit(worker=fields.need("worker"), task=fields.optional("task"), task_file=fields.optional("task_file"), file=fields.need("file"), after=fields.need("after"), no_after=fields.or("no_after", false), engine=fields.need("engine"), kind=fields.optional("kind"), role=fields.need("role"))
     ("retry", None) =>
       Retry(worker=fields.need("worker"), engine=fields.need("engine"))
     ("take", None) => Take(crew=fields.need("crew"))

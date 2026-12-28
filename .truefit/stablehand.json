@@ -1,17 +1,17 @@
 {
-  "by": "truefit 0.1.57",
+  "by": "truefit 0.1.59",
   "cases": {
     "an-account-picked": "agree",
     "an-empty-register": "agree",
     "the-windows-of-an-account": "agree"
   },
-  "date": "2026-12-25",
-  "digest": "cb661b761861cef0321247a52e2c1eb97549afa6f93516319ebc3ee096ac20de",
+  "date": "2026-12-28",
+  "digest": "0ccd044c7cd807a1495b4d22e7c3718cbd49eb4a2ef71460d0e8bafdc751ece4",
   "inputs": {
-    "tests/contract/scene": "6cb2252e69cbb4ffb8969ef368aa52b4ccd8778d793ae5955808e09fc04a4ad6",
+    "tests/contract/scene": "9adc97093b553eb592c10a1055f6d3377ac201409b1fd43233d972f349d0c159",
     "tests/standins/stablehand": "a77120039b08077f9210d9f76e3c45fc25606e4e5bdf6a09c572910b1c33f840",
     "truefit.toml [[standin]]": "87733d59e6bd5431cbecfbfef1d20e4042b6568fb6145ab02fb3141aa4e203cf"
   },
   "target": null,
-  "version": "stablehand 0.1.167"
+  "version": "stablehand 0.1.171"
 }

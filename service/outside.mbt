@@ -564,6 +564,12 @@ async fn doctor() -> Array[@core.Finding] {
       })
     }
   }
+  if run("rolesmith", ["--version"]) is None {
+    findings.push({
+      finding: "`rolesmith` is not on PATH: no worker can be given a `--role`",
+      fix: "nothing, if none needs one; else brew install sunfmin/tap/rolesmith",
+    })
+  }
   findings
 }
 

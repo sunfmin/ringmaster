@@ -37,12 +37,13 @@ pub(all) struct Planned {
   after : Array[String]
   engines : Array[Choice]
   kind : String
+  roles : Array[String]
   task : String
 }
 
 ///|
 /// Reads a plan: each task under a line `=== name`, its headers (`files:`,
-/// `after:`, `engine:`, `kind:`) up to the first blank line, then its text.
+/// `after:`, `engine:`, `kind:`, `role:`) up to the first blank line, then its text.
 /// `known` are the names queued before, which `after` may also name. Answers
 /// the tasks in their order, or every fault, a sentence each.
 pub fn parse_plan(
@@ -115,6 +116,7 @@ fn planned(
   let mut after = []
   let engines = []
   let mut kind = ""
+  let mut roles = []
   let mut body = lines.length()
   for i, line in lines {
     if line.trim().is_empty() {
@@ -132,6 +134,7 @@ fn planned(
       "files" => files = listed(value)
       "after" => after = listed(value)
       "kind" => kind = value
+      "role" => roles = listed(value)
       "engine" =>
         for item in listed(value) {
           match Choice::parse(item) {
@@ -144,7 +147,7 @@ fn planned(
         }
       header =>
         faults.push(
-          "`\{name}`: no header `\{header}`; there are files, after, engine and kind",
+          "`\{name}`: no header `\{header}`; there are files, after, engine, kind and role",
         )
     }
   }
@@ -152,7 +155,7 @@ fn planned(
   if task == "" {
     faults.push("`\{name}` has no text after its headers and a blank line")
   }
-  { name, files, after, engines, kind, task, }
+  { name, files, after, engines, kind, roles, task, }
 }
 
 ///|

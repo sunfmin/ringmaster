@@ -29,12 +29,21 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
         dir~,
         after~,
         kind~,
+        role~,
       ) => {
         let engines = choices(engine)
         let task = text(task, task_file, "--task", "--task-file")
         crew.start(
           title,
-          { name, files: file, after, engines, kind: kind.unwrap_or(""), task, },
+          {
+            name,
+            files: file,
+            after,
+            engines,
+            kind: kind.unwrap_or(""),
+            roles: role,
+            task,
+          },
           dir,
         )
       }
@@ -44,7 +53,17 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
           text(None, Some(plan_file), "--plan-file", "--plan-file"),
           dir,
         )
-      Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~) => {
+      Edit(
+        worker~,
+        task~,
+        task_file~,
+        file~,
+        after~,
+        no_after~,
+        engine~,
+        kind~,
+        role~,
+      ) => {
         if no_after && !after.is_empty() {
           raise Refuse(
             Usage,
@@ -66,6 +85,7 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
           },
           engines: engine,
           kind,
+          roles: role,
         })
       }
       Retry(worker~, engine~) => crew.retry(worker, engine)

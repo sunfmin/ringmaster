@@ -15,6 +15,12 @@ let worker_arg : @help.Arg = @help.Arg::positional(
 )
 
 ///|
+/// An option given once per value.
+fn several(name : String, help~ : String, value_name~ : String) -> @help.Arg {
+  @help.Arg::option(name, help~, value_name~, field=List(Text), repeatable=true)
+}
+
+///|
 /// The binary's commands, each answering its help.
 enum Command {
   Start
@@ -104,19 +110,15 @@ impl @help.Command for Command with fn help(self) {
             value_name="PATH",
             field=Optional(Text),
           ),
-          @help.Arg::option(
+          several(
             "engine",
             help="What to run it on: `codex`, `agy` or `claude`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. When not given, stablehand picks, or without it the first installed of codex, agy and claude.",
             value_name="ENGINE[/MODEL]",
-            field=List(Text),
-            repeatable=true,
           ),
-          @help.Arg::option(
+          several(
             "file",
             help="A file or directory the worker is mainly responsible for, not a fence.",
             value_name="PATH",
-            field=List(Text),
-            repeatable=true,
           ),
           @help.Arg::option(
             "dir",
@@ -130,12 +132,15 @@ impl @help.Command for Command with fn help(self) {
             value_name="KIND",
             field=Optional(Text),
           ),
-          @help.Arg::option(
+          several(
+            "role",
+            help="A rolesmith role the worker works under (`felix/coder`; `rolesmith list` lists them), beside those the directory's own `rolesmith.toml` gives every worker. It reads the role's rules and skills before its task, at the rev the role has when the worker first starts, which a retry keeps.",
+            value_name="ROLE",
+          ),
+          several(
             "after",
             help="A worker, by id or name, that must be done first. Until each is, this one is `queued`; then a running `wait` starts it, their reports in its prompt.",
             value_name="WORKER",
-            field=List(Text),
-            repeatable=true,
           ),
         ],
       )
@@ -165,9 +170,9 @@ impl @help.Command for Command with fn help(self) {
           #|PLAN
           #|```
           #|
-          #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:` and `engine:`, comma lists, and `kind:`, a word (as `--kind` for `start`); `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
+          #|Each task starts with `=== <name>`. Its headers follow, each optional, up to a blank line: `files:`, `after:`, `engine:` and `role:`, comma lists, and `kind:`, a word (`role:` and `kind:` as `--role` and `--kind` for `start`); `engine: codex, claude/opus` is an order of preference, as `--engine` for `start`. Then its text, as for `ringmaster start`. `after` names a task of the plan or a worker you have.
           #|
-          #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` where a task needs the other's result. Sharing a file is no reason for it; but tasks that each rewrite much of the same module would redo each other's work, so put one after the other.
+          #|All or none is queued: a plan with a fault (a name twice or unknown, a circle, no text, a role there is not) is refused with every fault. The store is the plan's only copy from then on: the file is not read again. Split so that much can run at once: put `after` where a task needs the other's result. Sharing a file is no reason for it; but tasks that each rewrite much of the same module would redo each other's work, so put one after the other.
           #|
           #|Answers each task on a line, and a `note:` for each file given to two that may run at once, which is no fault.
         ),
@@ -210,12 +215,10 @@ impl @help.Command for Command with fn help(self) {
           #|In JSON, `awaiting_review` lists their ids and names. With none open the list is empty and `stop_command` is absent. See [states](help:states) for what to do next.
         ),
         args=[
-          @help.Arg::option(
+          several(
             "worker",
             help="Wait for news from this worker, by id or name. The closing command still covers all your workers awaiting review.",
             value_name="WORKER",
-            field=List(Text),
-            repeatable=true,
           ),
           @help.Arg::flag(
             "all",
@@ -297,12 +300,10 @@ impl @help.Command for Command with fn help(self) {
           #|When all have reported: finish the work as step 4 of `ringmaster --help` says, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
         ),
         args=[
-          @help.Arg::option(
+          several(
             "worker",
             help="A worker to stop, by id or name.",
             value_name="WORKER",
-            field=List(Text),
-            repeatable=true,
           ),
           @help.Arg::flag("all", help="Stop all of yours.", field=Switch),
         ],
@@ -317,7 +318,7 @@ impl @help.Command for Command with fn help(self) {
           #|Give only what changes: each option replaces what the task had, a list whole. For when the plan moves: a report that changes what comes next, a task that was wrong, one more to wait for.
           #|
           #|- A `queued` one: anything may change. With nothing left to wait for, it starts at once.
-          #|- One with a pane: a new text or new files are typed at its worker too, which goes on from its edits; one that was `done` works again. To add to the task or correct it, `ringmaster tell` is shorter, and is kept with the task as well. A new `--engine` holds from its next start: to move it now, `ringmaster stop --worker` it, then `ringmaster retry`.
+          #|- One with a pane: a new text or new files are typed at its worker too, which goes on from its edits; one that was `done` works again. To add to the task or correct it, `ringmaster tell` is shorter, and is kept with the task as well. A new `--engine` or `--role` holds from its next start: to move it now, `ringmaster stop --worker` it, then `ringmaster retry`.
           #|- One `stopped`, `exited`, `limited` or `blocked`: what changed is kept for `ringmaster retry`. A new text or new files close the pane of the last two, which become `stopped`: they could go on with the task they had.
           #|
           #|To put a new task between two: `ringmaster start` it `--after` the first, then `edit` the second to come `--after` the new one. A circle is refused, and changes nothing. `ringmaster log` lists the edits. Answers the worker, and a `note:` for each file another has too, which is no fault.
@@ -336,37 +337,36 @@ impl @help.Command for Command with fn help(self) {
             value_name="PATH",
             field=Optional(Text),
           ),
-          @help.Arg::option(
+          several(
             "file",
             help="A file or directory the worker is mainly responsible for, not a fence.",
             value_name="PATH",
-            field=List(Text),
-            repeatable=true,
           ),
-          @help.Arg::option(
+          several(
             "after",
             help="A worker, by id or name, that must be done first. Not for one that has a pane.",
             value_name="WORKER",
-            field=List(Text),
-            repeatable=true,
           ),
           @help.Arg::flag(
             "no-after",
             help="It waits for none any more.",
             field=Switch,
           ),
-          @help.Arg::option(
+          several(
             "engine",
             help="What to run it on, in order of preference, as for `start`.",
             value_name="ENGINE[/MODEL]",
-            field=List(Text),
-            repeatable=true,
           ),
           @help.Arg::option(
             "kind",
             help="What sort of task it is, as for `start`.",
             value_name="KIND",
             field=Optional(Text),
+          ),
+          several(
+            "role",
+            help="A role it works under, as for `start`. It holds from its next start, as a new `--engine` does.",
+            value_name="ROLE",
           ),
         ],
       )
@@ -381,12 +381,10 @@ impl @help.Command for Command with fn help(self) {
         ),
         args=[
           worker_arg,
-          @help.Arg::option(
+          several(
             "engine",
             help="What to run it on from now, as for `start`. What it was given before when not given.",
             value_name="ENGINE[/MODEL]",
-            field=List(Text),
-            repeatable=true,
           ),
         ],
       )
@@ -529,7 +527,7 @@ impl @help.Command for Command with fn help(self) {
         "doctor",
         group=by_the_agent,
         text=(
-          #|Says whether this machine can run a crew: looks for Rex, its pane, stablehand and the engines.
+          #|Says whether this machine can run a crew: looks for Rex, its pane, stablehand, the engines and rolesmith.
           #|
           #|It opens the store, migrating it, and changes nothing else.
           #|

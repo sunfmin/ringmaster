@@ -1,12 +1,14 @@
 ///|
 /// What `edit` gives of a task: what is `None`, or an empty list, stays as it
 /// is.
+#derive(Eq, Default)
 priv struct Edited {
   task : String?
   files : Array[String]
   after : Array[String]?
   engines : Array[String]
   kind : String?
+  roles : Array[String]
 }
 
 ///|
@@ -22,12 +24,15 @@ async fn Crew::edit(
   name : String,
   edited : Edited,
 ) -> @core.Answer {
-  if edited is { task: None, files: [], after: None, engines: [], kind: None, } {
+  if edited == Default::default() {
     raise Refuse(
       Usage,
       message="nothing to change",
       fix="give what changes, such as `--task-file -` or `--after`",
     )
+  }
+  if unknown_roles(edited.roles) is Some(refused) {
+    return refused
   }
   let id = self.find(name).id
   let wish = choices(edited.engines)
@@ -146,6 +151,13 @@ fn Crew::amend(
     }
     if edited.kind is Some(kind) {
       put("kind", Text(kind), "kind \{names([before.kind])} -> \{kind}")
+    }
+    if !edited.roles.is_empty() {
+      put(
+        "roles",
+        Text(edited.roles.join(",")),
+        "role \{names(before.roles)} -> \{names(edited.roles)}",
+      )
     }
     if after is Some(after) {
       for need in after {

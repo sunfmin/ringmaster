@@ -1,7 +1,7 @@
 #!/bin/sh
 # Plays one scene, `scene <program> <name>`, against a stand-in or its real
 # program, and prints only what ringmaster reads of the answers
-# (service/outside.mbt, service/crew.mbt), so truefit can compare the two.
+# (service/outside.mbt, service/crew.mbt, service/roles.mbt), so truefit can compare the two.
 # The real rex runs in a tab of the scene's own, closed at its end; the real
 # stablehand keeps an empty register in the scene's directory, but in the two
 # scenes that read this host's (`picked`, `windows`), which change nothing.
@@ -100,6 +100,18 @@ JSON
     jq -c '[.accounts[] | select(.engine == "agy")][0]
       | [(.name, .engine | type), (.windows[0]
         | .name, .group, .models, .models[0], .used_percent, .resets_in | type)]'
+  ;;
+role)
+  passes show "$program" show felix/coder
+  passes "show, no such role" "$program" show no-such-role
+  mkdir roles
+  for go in first again; do
+    "$program" use felix/coder --into agents --no-install --project "$here/roles" --json |
+      jq -c --arg go "$go" '[$go, [.roles[].name], [.required[].name], (.roles[0].rev | type)]'
+  done
+  for name in coder repo-hand; do
+    passes "core of $name" test -s "roles/.agents/skills/rolesmith-$name/SKILL.md"
+  done
   ;;
 *)
   echo "scene: no scene \`$scene\`" >&2

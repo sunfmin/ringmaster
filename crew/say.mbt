@@ -175,7 +175,7 @@ fn line(worker : Json) -> String {
     { "waits_for": Array(_), .. } => ", can start"
     _ => ""
   }
-  "\{title(worker)}: \{state(worker)}\{engine(worker)}\{claims(worker)}\{waits}"
+  "\{title(worker)}: \{state(worker)}\{engine(worker)}\{roles(worker)}\{claims(worker)}\{waits}"
 }
 
 ///|
@@ -338,11 +338,7 @@ fn title(worker : Json) -> String {
 fn engine(worker : Json) -> String {
   let name = text(worker, "engine")
   if name == "" {
-    return match worker {
-      { "engines": Array([_, ..] as wish), .. } =>
-        ", for " + wish.map(string).join(" or ")
-      _ => ""
-    }
+    return listed_as(worker, "engines", ", for ", " or ")
   }
   let model = text(worker, "model")
   let account = text(worker, "account")
@@ -352,10 +348,27 @@ fn engine(worker : Json) -> String {
 }
 
 ///|
+/// The roles a worker works under, if any.
+fn roles(worker : Json) -> String {
+  listed_as(worker, "roles", ", as ", " and ")
+}
+
+///|
 /// The files a worker has, if it named any.
 fn claims(worker : Json) -> String {
-  guard worker is { "files": Array([_, ..] as files), .. } else { return "" }
-  ", files " + files.map(string).join(" ")
+  listed_as(worker, "files", ", files ", " ")
+}
+
+///|
+/// `prefix` and the items of the list `name`; empty when it has none.
+fn listed_as(
+  worker : Json,
+  name : String,
+  prefix : String,
+  between : String,
+) -> String {
+  guard list(worker, name) is Some([_, ..] as items) else { return "" }
+  prefix + items.map(string).join(between)
 }
 
 ///|

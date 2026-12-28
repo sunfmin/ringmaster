@@ -1,0 +1,15 @@
+{
+  "by": "truefit 0.1.59",
+  "cases": {
+    "a-role-shown-and-installed": "agree"
+  },
+  "date": "2026-12-28",
+  "digest": "496d4d54961c834da68741a196a6376fb71801f5b09e220fb06f13a6086d2214",
+  "inputs": {
+    "tests/contract/scene": "9adc97093b553eb592c10a1055f6d3377ac201409b1fd43233d972f349d0c159",
+    "tests/standins/rolesmith": "f55bbb11ece7d87eaa8bda089c6d8fa0fd781201ad0620d1c9f18966c7a50509",
+    "truefit.toml [[standin]]": "3964b4529a3c23965ef192e38cb8dd69fe0f0bbdd66bdcb5495d5837bc48f231"
+  },
+  "target": null,
+  "version": "rolesmith 0.1.156"
+}

@@ -26,6 +26,7 @@ test "a plan's headers end at the first blank line; its text is kept as written"
       #|=== db
       #|files: src/db, src/schema.sql
       #|engine: codex/o3, claude
+      #|role: felix/coder, screen-designer
       #|
       #|First line.
       #|
@@ -44,6 +45,7 @@ test "a plan's headers end at the first blank line; its text is kept as written"
       files: ["src/db", "src/schema.sql"],
       after: [],
       kind: "",
+      roles: ["felix/coder", "screen-designer"],
       engines: [
         { engine: Codex, model: Some("o3"), },
         { engine: Claude, model: None, },
@@ -55,6 +57,7 @@ test "a plan's headers end at the first blank line; its text is kept as written"
       files: [],
       after: ["db", "earlier"],
       kind: "",
+      roles: [],
       engines: [],
       task: "Its task.",
     },

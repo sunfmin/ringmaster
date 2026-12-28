@@ -88,4 +88,5 @@ pub let migrations : Array[String] = [
     #|  SELECT ended_at FROM runs WHERE worker = workers.id ORDER BY id DESC LIMIT 1
     #|) WHERE state = 'done';
   ),
+  "ALTER TABLE workers ADD COLUMN roles TEXT NOT NULL DEFAULT ''",
 ]

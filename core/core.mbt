@@ -28,12 +28,23 @@ pub(all) enum Refusal {
   NoRex
   /// No engine can take the work now.
   NoEngine
+  /// rolesmith is missing or has no such role.
+  NoRole
 }
 
 ///|
 /// Every refusal, in the order the manual lists them.
 pub fn Refusal::all() -> Array[Refusal] {
-  [Usage, BadStore, StoreNewer, CursorExpired, NoWorker, NoRex, NoEngine]
+  [
+    Usage,
+    BadStore,
+    StoreNewer,
+    CursorExpired,
+    NoWorker,
+    NoRex,
+    NoEngine,
+    NoRole,
+  ]
 }
 
 ///|
@@ -46,6 +57,7 @@ pub impl @help.Table for Refusal with fn code(self) {
     NoWorker => "no_worker"
     NoRex => "no_rex"
     NoEngine => "no_engine"
+    NoRole => "no_role"
   }
 }
 
@@ -66,6 +78,8 @@ pub impl @help.Table for Refusal with fn help(self) {
       "Rex, whose panes the workers run in, is missing or refused a call: the message holds its words."
     NoEngine =>
       "No engine can take the work now: none has quota left, or the one named is not on PATH."
+    NoRole =>
+      "rolesmith, which keeps the roles `--role` names, is missing or refused one: the message holds its words."
   }
 }
 
@@ -140,6 +154,7 @@ pub fn Refusal::exit_code(
     NoWorker => ExitCode::new(40)
     NoRex => ExitCode::new(41)
     NoEngine => ExitCode::new(42)
+    NoRole => ExitCode::new(43)
   }
 }
 

@@ -66,3 +66,16 @@ needs = "a claude-code account with quota left"
 [[standin.case]]
 name = "the-windows-of-an-account"
 args = ["windows"]
+
+[[standin]]
+name = "rolesmith"
+run = ["tests/contract/scene", "tests/standins/rolesmith"]
+real = ["tests/contract/scene", "rolesmith"]
+needs = "rolesmith with the source felix (https://github.com/sunfmin/lore), and jq"
+ready = ["rolesmith", "show", "felix/coder"]
+version = ["rolesmith", "--version"]
+no_faults = { why = "it reads its own clones on this machine, no server; a role it refuses is a line of the scene", sha256 = "f55bbb11ece7d87eaa8bda089c6d8fa0fd781201ad0620d1c9f18966c7a50509" }
+
+[[standin.case]]
+name = "a-role-shown-and-installed"
+args = ["role"]

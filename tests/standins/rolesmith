@@ -1,0 +1,66 @@
+#!/bin/sh
+# Stands in for `rolesmith` in what service/roles.mbt calls. Its one source,
+# `felix`, has `coder`, which requires `repo-hand`, and `screen-designer`, at
+# the rev in $STANDIN_DIR/rev.
+set -eu
+dir=${STANDIN_DIR:?rolesmith standin: STANDIN_DIR is not set}
+echo "rolesmith $*" >>"$dir/calls"
+rev=$(cat "$dir/rev" 2>/dev/null || echo rev-1)
+
+known() {
+  case ${1#felix/} in
+  coder | repo-hand | screen-designer) ;;
+  *)
+    echo "rolesmith: no source has a role $1 on main" >&2
+    exit 1
+    ;;
+  esac
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case $command in
+--version) echo "rolesmith 0.0.0-standin" ;;
+show) known "$1" ;;
+use)
+  project=
+  roles=
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --project) project=$2; shift ;;
+    --into) shift ;;
+    --*) ;;
+    *) known "$1"; roles="$roles ${1#felix/}" ;;
+    esac
+    shift
+  done
+  if [ ! -d "$project" ]; then
+    echo "rolesmith: the project $project is not a directory" >&2
+    exit 1
+  fi
+  # A role recorded keeps its rev.
+  record=$project/rolesmith.toml
+  touch "$record"
+  for role in $roles; do
+    grep -q "^$role " "$record" || echo "$role $rev" >>"$record"
+  done
+  required='[]'
+  names=$(cut -d' ' -f1 "$record")
+  case " $(echo $names) " in
+  *" repo-hand "*) ;;
+  *" coder "*) required='[{"name":"repo-hand"}]'; names="$names repo-hand" ;;
+  esac
+  for role in $names; do
+    skill=$project/.agents/skills/rolesmith-$role
+    mkdir -p "$skill"
+    echo "# $role" >"$skill/SKILL.md"
+  done
+  jq -R -s -c --argjson required "$required" '
+    {roles: [split("\n")[] | select(. != "") | split(" ") | {name: .[0], rev: .[1]}],
+     required: $required}' "$record"
+  ;;
+*)
+  echo "rolesmith standin: unknown command '$command'" >&2
+  exit 1
+  ;;
+esac

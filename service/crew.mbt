@@ -29,11 +29,12 @@ priv struct Worker {
   presses : Int32
   wish : Array[@crew.Choice]
   kind : String
+  roles : Array[String]
 }
 
 ///|
 /// The columns `worker_of` reads, in its order.
-let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind, reported_at"
+let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind, reported_at, roles"
 
 ///|
 fn worker_of(row : @moondb.Row) -> Worker raise {
@@ -44,6 +45,12 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
     crew: row.text(14),
     presses: row.int(15),
     kind: row.text(17),
+    roles: row
+    .text(19)
+    .split(",")
+    .filter(role => role != "")
+    .map(role => role.to_owned())
+    .collect(),
     wish: row
     .text(16)
     .split(",")
@@ -82,6 +89,7 @@ fn Worker::fields(self : Worker) -> Map[String, Json] {
     "files": Json::array(self.files.map(file => Json::string(file))),
     "state": Json::string(self.state),
     "kind": Json::string(self.kind),
+    "roles": Json::array(self.roles.map(role => Json::string(role))),
     "result": maybe(self.result),
     "reported_at": self.reported_at
     .map(at => Json::number(at.to_double()))
@@ -327,8 +335,13 @@ fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
 
 ///|
 fn Crew::db_option(self : Crew) -> String {
-  let path = self.db.replace_all(old="'", new="'\\''")
-  "--db '\{path}'"
+  "--db \{quoted(self.db)}"
+}
+
+///|
+/// The path as one word of a shell line.
+fn quoted(path : String) -> String {
+  "'" + path.replace_all(old="'", new="'\\''") + "'"
 }
 
 ///|
@@ -345,10 +358,10 @@ fn Worker::theirs(self : Worker) -> String {
 ///|
 /// What a worker is told: its task, who is mainly on which files, and the rules
 /// that keep a crew in one directory fast.
-fn Crew::brief(self : Crew, worker : Worker) -> String raise {
+async fn Crew::brief(self : Crew, worker : Worker) -> String {
   // An edit may have come since `worker` was read.
-  let { task, files, .. } = self.get(worker.id)
-  let worker = { ..worker, task, files, }
+  let { task, files, roles, .. } = self.get(worker.id)
+  let worker = { ..worker, task, files, roles, }
   let others = self.beside(worker.id, worker.dir)
   let others = others.map(w => {
     let files = if w.files.is_empty() { "" } else { " (\{w.files.join(", ")})" }
@@ -372,7 +385,7 @@ fn Crew::brief(self : Crew, worker : Worker) -> String raise {
     $|you are the worker "\{worker.name}" (\{worker.id}) of a crew. The director, another AI, gave you this task and waits for your report.
     $|
     $|TASK
-    $|\{worker.task}\{before}
+    $|\{worker.task}\{before}\{self.under(worker)}
     $|
     $|\{worker.theirs()}
     $|OTHER WORKERS, editing this same directory right now: \{others}
@@ -490,8 +503,8 @@ fn Crew::insert(
   after : Array[Int64],
 ) -> Int64 raise {
   tx.execute(
-    "INSERT INTO workers (director, crew, name, engine, wish, dir, block, files, task, kind, created_at, state, started_at) " +
-    "VALUES (?, ?, ?, '', ?, ?, '', ?, ?, ?, ?, 'queued', 0)",
+    "INSERT INTO workers (director, crew, name, engine, wish, dir, block, files, task, kind, roles, created_at, state, started_at) " +
+    "VALUES (?, ?, ?, '', ?, ?, '', ?, ?, ?, ?, ?, 'queued', 0)",
     [
       Text(self.director),
       Text(crew),
@@ -501,6 +514,7 @@ fn Crew::insert(
       Text(ToJson::to_json(task.files).stringify()),
       Text(task.task),
       Text(task.kind),
+      Text(task.roles.join(",")),
       Int64(now()),
     ],
   )
@@ -592,6 +606,9 @@ async fn Crew::start(
 ) -> @core.Answer {
   let dir = directory(dir)
   let after = task.after.map(name => self.find(name).id)
+  if unknown_roles(task.roles) is Some(refused) {
+    return refused
+  }
   let (placed, _) = self.store.write(dry_run=false, tx => {
     match self.one_directory(tx, dir) {
       Some(error) => Err(error)
@@ -631,6 +648,9 @@ async fn Crew::plan(
           }),
         ),
       )
+  }
+  if unknown_roles(plan.map(task => task.roles).flatten()) is Some(refused) {
+    return refused
   }
   let names = plan.map(task => task.name)
   // Those queued before, by the names the plan calls them.

@@ -1,5 +1,5 @@
 {
-  "by": "truefit 0.1.57",
+  "by": "truefit 0.1.59",
   "cases": {
     "a-pane-named-by-nothing-is-the-callers": "agree",
     "a-pane-whose-program-ended": "agree",
@@ -7,11 +7,11 @@
     "panes-open-take-text-and-close": "agree",
     "whoami": "agree"
   },
-  "date": "2026-12-25",
-  "digest": "344f15e0aab9d871600d4b37f609d8f6fa0b90d6809fcdd1ac9dc6cc81d18174",
+  "date": "2026-12-28",
+  "digest": "c8b6bb06cf6b4a0abbad0333177797a5c50f088099bbf538651f8fe33faa4d0b",
   "inputs": {
-    "tests/contract/scene": "6cb2252e69cbb4ffb8969ef368aa52b4ccd8778d793ae5955808e09fc04a4ad6",
-    "tests/standins/rex": "780cf47bde12f34e00e719ada040ed4065aad6c8503ead1962c017c0ccc6dc2b",
+    "tests/contract/scene": "9adc97093b553eb592c10a1055f6d3377ac201409b1fd43233d972f349d0c159",
+    "tests/standins/rex": "8c004bbeeb9bf24816c80a8a4cf7a13e9b317628f7bc8246b2a4e9d4be332483",
     "truefit.toml [[standin]]": "15d8e63b4f49eecc68b169f6312ce5bde76c165946bd1c0d52a6f42ad26ebab7"
   },
   "target": null,
