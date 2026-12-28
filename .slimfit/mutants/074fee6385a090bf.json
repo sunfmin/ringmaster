@@ -1,0 +1,46 @@
+{
+  "tree": "e306e14bce18bd21baf47564ac20da0ae2bbe6d2+d1fba762150c532c",
+  "picker": "ringmaster-98",
+  "author": "claude-ringmaster-roles",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "cmd/main/main.mbt:20:76: replace true with false in several [m-e2f05dd26da09040]",
+        "why": "Only start repeats --role in the tests, so edit could reject a second replacement role unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "core/request.mbt:110:197: replace false with true in from_json [m-6ef146c1f0eb2c57]",
+        "why": "The round trip supplies no_after explicitly, so an edit that omits it could silently clear dependencies.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/edit.mbt:27:6: replace edited == Default::default() with false in Crew::edit [m-a5671608493e7b29]",
+        "why": "The role-only edit leaves open whether an empty edit still returns the usage error.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/edit.mbt:155:8: replace !edited.roles.is_empty() with true in Crew::amend [m-f76425787d6c468b]",
+        "why": "An unrelated edit could erase the saved roles before retry.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/outside.mbt:567:6: replace run(\"rolesmith\", [\"--version\"]) is None with false in doctor [m-431453e001bb23ca]",
+        "why": "The stand-in answers --version, so doctor could omit the warning when rolesmith is missing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/outside.mbt:567:6: replace run(\"rolesmith\", [\"--version\"]) is None with true in doctor [m-0f359b885a4e8c6d]",
+        "why": "Role installation never checks whether doctor falsely reports the installed tool as missing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 195
+}
