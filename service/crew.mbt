@@ -580,9 +580,7 @@ async fn Crew::start(
   if unknown_roles(task.roles) is Some(refused) {
     return refused
   }
-  let id = self.enter(_ => [{ id: 0, name: task.name, crew, dir, }], tx => {
-    self.insert(tx, crew, dir, task, after)
-  })
+  let id = self.enter(tx => self.insert(tx, crew, dir, task, after))
   let warnings = self.shared(self.get(id))
   let tab = {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
@@ -629,7 +627,7 @@ async fn Crew::plan(
       }
     }
   }
-  let ids = self.enter(_ => [{ id: 0, name: "", crew, dir, }], tx => {
+  let ids = self.enter(tx => {
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
@@ -664,7 +662,7 @@ async fn Crew::retry(
   let worker = self.find(name)
   let id = worker.id
   let wish = choices(engines)
-  let set = self.enter(_ => [worker.place()], tx => {
+  let set = self.enter(tx => {
     change(
       tx,
       id,
@@ -689,21 +687,14 @@ async fn Crew::retry(
 ///|
 /// `take`: this pane directs the crew from now, all of it or none.
 async fn Crew::take(self : Crew, crew : String) -> @core.Answer {
-  let titled = (tx : @db.Tx, when : String) => {
-    tx
-    .query(
-      "SELECT \{columns} FROM workers WHERE crew = ? AND (\{when}) ORDER BY id",
-      [Text(crew)],
-    )
-    .map(worker_of)
-  }
-  let taken = self.enter(tx => titled(tx, active).map(w => w.place()), tx => {
-    let workers = titled(tx, "1")
-    for worker in workers {
-      change(tx, worker.id, "director = ?", [Text(self.director)], when="1")
-      |> ignore
+  let taken = self.enter(tx => {
+    let ids = tx
+      .query("SELECT id FROM workers WHERE crew = ? ORDER BY id", [Text(crew)])
+      .map(row => row.int64(0))
+    for id in ids {
+      change(tx, id, "director = ?", [Text(self.director)], when="1") |> ignore
     }
-    workers
+    ids
   })
   if taken.is_empty() {
     raise no_crew(crew)

@@ -1,8 +1,9 @@
 ///|
 /// A command's answer, its JSON, as the few lines an agent reads: who has
-/// news and its report whole, who still works, what to run next.
+/// news and its report whole, who still works, what to run next. It may add a
+/// `place` to the workers in `answer`.
 pub fn say(answer : Json) -> String {
-  let answer = placed(answer)
+  name_places(answer)
   // One shape after another, not one `match` of them all: the compiler
   // writes that out for every mix of their fields, and each shape doubles it.
   if list(answer, "faults") is Some(faults) {
@@ -80,44 +81,27 @@ fn list(json : Json, name : String) -> Array[Json]? {
 }
 
 ///|
-/// The answer with a `place` for each worker it shows, when they are in more
-/// than one directory: the directory's name, or its whole path where two have
-/// one name.
-fn placed(answer : Json) -> Json {
-  guard answer is Object(fields) else { return answer }
-  let shown = ["workers", "events", "working", "queued", "awaiting_review"]
-  let dirs = []
-  for key in shown {
+/// Gives each worker `answer` shows a `place`, when they are in more than one
+/// directory: the directory's name, or its whole path where two have one name.
+fn name_places(answer : Json) -> Unit {
+  let shown = []
+  for key in ["workers", "events", "working", "queued", "awaiting_review"] {
     for worker in list(answer, key).unwrap_or([]) {
-      let dir = text(worker, "dir")
-      if dir != "" && !dirs.contains(dir) {
-        dirs.push(dir)
+      if worker is Object(fields) && text(worker, "dir") is dir && dir != "" {
+        shown.push((fields, dir))
       }
     }
   }
-  guard dirs.length() > 1 else { return answer }
+  guard shown.any(one => one.1 != shown[0].1) else { return }
   let base = (dir : String) => {
     dir.split("/").last().map(name => name.to_owned()).unwrap_or(dir)
   }
-  let names = dirs.map(base)
-  let alike = names.any(name => {
-    names.filter(other => other == name).length() > 1
+  let alike = shown.any(one => {
+    shown.any(two => one.1 != two.1 && base(one.1) == base(two.1))
   })
-  let answer = fields.copy()
-  for key in shown {
-    if list(Json::object(fields), key) is Some(workers) {
-      answer[key] = Json::array(
-        workers.map(worker => {
-          guard worker is Object(of) else { return worker }
-          let of = of.copy()
-          let dir = text(worker, "dir")
-          of["place"] = Json::string(if alike { dir } else { base(dir) })
-          Json::object(of)
-        }),
-      )
-    }
+  for (fields, dir) in shown {
+    fields["place"] = Json::string(if alike { dir } else { base(dir) })
   }
-  Json::object(answer)
 }
 
 ///|
@@ -369,7 +353,7 @@ fn news(worker : Json) -> String {
 }
 
 ///|
-/// `worker 3 "api"`, and ` in shop` where [placed] says so.
+/// `worker 3 "api"`, and ` in shop` where [name_places] gave it one.
 fn title(worker : Json) -> String {
   let place = text(worker, "place")
   let place = if place == "" { "" } else { " in \{place}" }

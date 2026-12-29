@@ -74,6 +74,7 @@ async test "one director works in two repositories at once: list, wait, --after 
     assert_true(brief.contains("right now: none now"), msg=brief)
     assert_true(brief.contains("no worktree, clone or copy"), msg=brief)
     env.ok([..start_in(lib, "till", "docs"), "--after", "api"]) |> ignore
+    env.ok([..start_in(lib, "till", "tests"), "--after", "docs"]) |> ignore
     assert_eq(
       env.words(["list"]),
       (
@@ -81,6 +82,7 @@ async test "one director works in two repositories at once: list, wait, --after 
         #|worker 2 "db" in app: working, on codex (account codex-1)
         #|worker 3 "ui" in lib: working, on codex (account codex-1)
         #|worker 4 "docs" in lib: queued, after api (working)
+        #|worker 5 "tests" in lib: queued, after docs (queued)
       ),
     )
 
@@ -103,6 +105,14 @@ async test "one director works in two repositories at once: list, wait, --after 
       brief.contains("DONE BEFORE YOU, by \"api\" in \{app}, its report:"),
       msg=brief,
     )
+    // A report from the worker's own directory needs no place.
+    env.ok(["done", "docs", "--result", "Written."]) |> ignore
+    env.ok(["wait"]) |> ignore
+    let brief = env.opened()[4]
+    assert_true(
+      brief.contains("DONE BEFORE YOU, by \"docs\", its report:"),
+      msg=brief,
+    )
 
     // One repository's crew is closed; the other's works on.
     let stopped = env.ok(["stop", "--crew", "shop"])
@@ -111,7 +121,7 @@ async test "one director works in two repositories at once: list, wait, --after 
       Json::string("2"),
     ])
     assert_eq(states(env.ok(["list"]), "workers"), [
-      "ui:working", "docs:working",
+      "ui:working", "docs:done", "tests:working",
     ])
     assert_true(env.block_exists("block:3"))
     assert_eq(obj_arr(env.ok(["stop", "--crew", "shop"]), "stopped"), [])
@@ -177,6 +187,7 @@ async test "within a repository there is one directory: a worktree, clone, copy 
     env.ok(start_in(lib, "till", "ui")) |> ignore
     let plan = at("plan.txt")
     @fs.write_text(plan, chain)
+    let before = env.ok(["db", "export"])
     env.barred([
       "plan",
       "--crew",
@@ -187,6 +198,9 @@ async test "within a repository there is one directory: a worktree, clone, copy 
       at("tree"),
     ])
     |> ignore
+    env.barred(start_in(at("tree"), "more", "db")) |> ignore
+    // Refused, nothing of it is written.
+    assert_eq(env.ok(["db", "export"]), before)
     env.ok(["stop", "--crew", "shop"]) |> ignore
     env.ok(start_in(at("tree"), "wood", "leaf")) |> ignore
     env.barred(["retry", "api"]) |> ignore
