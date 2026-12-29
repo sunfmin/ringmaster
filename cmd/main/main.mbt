@@ -595,7 +595,7 @@ fn manual() -> @help.Help[Command] {
       #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. A worker in a second directory is refused.
       #|
       #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once. When tasks meet in the code, settle the seam first (`mattpocock-cli help codebase-design`): write the interface they share into each task, or have one worker make it and the others come `--after` it. Give a task that changes code its coder role (`--role`).
-      #|2. Do your own share. Keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck.
+      #|2. Direct: answer, review, and keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck. Take a share of the work yourself only if your role lets you.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
       #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, review the whole diff, run the full suite or gate once and close the panes with `ringmaster stop --all`. As director, push the default branch when the gate is green. Release only when the owner asks.
       #|
