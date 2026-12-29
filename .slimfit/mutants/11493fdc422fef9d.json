@@ -1,0 +1,28 @@
+{
+  "tree": "185a36ca597edd5a972f84973cb70900015ad481+d1fba762150c532c",
+  "picker": "a48657ef9647a5309",
+  "author": "ac69591fdae78b0bb",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:211:16: replace open.is_empty() && named.any(w => w.dir != named[0].dir) with false in Crew::find [m-8be44f42a9b58a86]",
+        "why": "a name whose workers ended in two directories would be guessed again",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:211:32: replace && with || in Crew::find [m-3211d74b97da7151]",
+        "why": "one active worker would no longer be meant before those that ended elsewhere",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:211:56: replace != with == in Crew::find [m-531d932bf0c4296a]",
+        "why": "a name used again in one directory would be refused",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 35
+}
