@@ -111,7 +111,7 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
         }
         said(json)
       }
-      Stop(worker~, all~) => crew.stop(worker, all~)
+      Stop(worker~, crew=title, all~) => crew.stop(worker, crew=title, all~)
       Done(worker~, result~, result_file~) =>
         crew.report(
           worker,

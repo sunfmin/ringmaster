@@ -474,9 +474,10 @@ async test "wait ends with all the open reports and a stop command, even on time
     let json = env.ok(["wait", "--worker", "api"])
     assert_eq(obj_arr(json, "events"), [])
     assert_eq(obj_str(json, "stop_command"), stop)
+    let here = @fs.realpath(".")
     let review : Json = [
-      { "worker": "1", "name": "api" },
-      { "worker": "2", "name": "db" },
+      { "worker": "1", "name": "api", "dir": here },
+      { "worker": "2", "name": "db", "dir": here },
     ]
     assert_eq(json["awaiting_review"], review)
     assert_false(env.calls().contains("rex block close"))

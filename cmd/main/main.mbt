@@ -62,7 +62,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|- Name the crew for the work, never `workers`. A person finds its tabs by that name.
           #|- Start independent tasks at once, in parallel calls: there is no limit on how many.
-          #|- Make no worktree, clone or copy for any worker: all of yours edit the one directory, whatever their crew. Another `--dir` is refused while one of them has a task unfinished or a pane open.
+          #|- For work in another repository, give its `--dir` and a crew title of its own. Within a repository make no worktree, clone or copy for any worker: while one of yours there has a task unfinished or a pane open, another directory of it is refused, whatever the crew, and so is a second directory for one crew. What git cannot tell from a copy (a directory outside git, a repository with no commit, a shallow clone) is refused beside any other.
           #|- Name with `--file` the files each is mainly responsible for: the others are told them.
           #|- Say in the task what to do, what to read first, and what done looks like.
           #|
@@ -122,7 +122,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "dir",
-            help="The directory all your workers edit; this one when not given.",
+            help="The directory the worker edits, the same for all of yours in its repository; this one when not given.",
             value_name="DIR",
             field=Optional(Text),
           ),
@@ -191,7 +191,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "dir",
-            help="The directory all your workers edit, as for `start`; this one when not given.",
+            help="The directory the plan's workers edit, as for `start`; this one when not given.",
             value_name="DIR",
             field=Optional(Text),
           ),
@@ -212,7 +212,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|When workers await review, a successful wait or timeout ends with their names and the exact `ringmaster stop --worker …` command to close their panes. A refusal has no reminder. Read each report first. You can still use `ringmaster tell` for follow-up. A report never closes a pane.
           #|
-          #|In JSON, `awaiting_review` lists their ids and names. With none open the list is empty and `stop_command` is absent. See [states](help:states) for what to do next.
+          #|In JSON, `awaiting_review` lists their ids, names and directories. With none open the list is empty and `stop_command` is absent. See [states](help:states) for what to do next.
         ),
         args=[
           several(
@@ -263,7 +263,7 @@ impl @help.Command for Command with fn help(self) {
         "list",
         group=by_the_agent,
         text=(
-          #|Lists unfinished tasks and what each queued task waits for. `awaiting review` marks an open pane and says how long ago its worker reported. The last line counts and names those done with their panes closed.
+          #|Lists unfinished tasks and what each queued task waits for, and which repository each is in when they are in several. `awaiting review` marks an open pane and says how long ago its worker reported. The last line counts and names those done with their panes closed.
           #|
           #|With `--json`, `workers` holds the same individual rows. For workers done with panes closed, `closed` is the count and `closed_names` lists the names. Use `list --all --json` for every row.
           #|
@@ -293,11 +293,11 @@ impl @help.Command for Command with fn help(self) {
         "stop",
         group=by_the_agent,
         text=(
-          #|Closes the panes of workers, ending their engines; what they edited stays.
+          #|Closes the panes of the workers you name, of a crew or of all, ending their engines; what they edited stays.
           #|
           #|Closing a pane marked `awaiting review` leaves its task `done`, so what comes after it still starts. Stopping a queued task prevents it starting.
           #|
-          #|When all have reported: finish the work as step 4 of `ringmaster --help` says, then `ringmaster stop --all`. It cannot be undone; running it again changes nothing.
+          #|When a crew has reported: finish the work as step 4 of `ringmaster --help` says, then `ringmaster stop --crew` its title. `--all` also stops your crews in other repositories. It cannot be undone; running it again changes nothing.
         ),
         args=[
           several(
@@ -305,7 +305,17 @@ impl @help.Command for Command with fn help(self) {
             help="A worker to stop, by id or name.",
             value_name="WORKER",
           ),
-          @help.Arg::flag("all", help="Stop all of yours.", field=Switch),
+          @help.Arg::option(
+            "crew",
+            help="Stop this crew of yours, whole.",
+            value_name="TITLE",
+            field=Optional(Text),
+          ),
+          @help.Arg::flag(
+            "all",
+            help="Stop all of yours, in every repository.",
+            field=Switch,
+          ),
         ],
       )
     Edit =>
@@ -395,7 +405,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Makes this Rex pane the director of a crew another pane directed: for a new session that goes on with the work of one that ended.
           #|
-          #|Then keep a `ringmaster wait` running. The other pane sees the crew no more. Answers its tasks, as `list` does.
+          #|Then keep a `ringmaster wait` running. The other pane sees the crew no more. A crew that would put your workers in a second directory of one repository is refused, as for `start`. Answers its tasks, as `list` does.
         ),
         args=[
           @help.Arg::option(
@@ -592,12 +602,12 @@ fn manual() -> @help.Help[Command] {
   @help.Help::new(
     @core.binary,
     text=(
-      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. A worker in a second directory is refused.
+      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. You can direct a crew in each of several repositories at once.
       #|
       #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once. When tasks meet in the code, settle the seam first (`mattpocock-cli help codebase-design`): write the interface they share into each task, or have one worker make it and the others come `--after` it. Give a task that changes code its coder role (`--role`).
-      #|2. Direct: answer, review, and keep one `ringmaster wait` running, in the background if you can: it answers when a worker is done, asks or is stuck. Take a share of the work yourself only if your role lets you.
+      #|2. Direct: answer, review, and keep one `ringmaster wait` running for all your crews, in the background if you can: it answers when a worker is done, asks or is stuck. Take a share of the work yourself only if your role lets you.
       #|3. `ringmaster tell` a worker its next task: it keeps its context.
-      #|4. The workers commit their own work. When all are done, commit what a worker that stopped left behind, review the whole diff, run the full suite or gate once and close the panes with `ringmaster stop --all`. As director, push the default branch when the gate is green. Release only when the owner asks.
+      #|4. The workers commit their own work. When all in a repository are done, finish it, whatever goes on in others: commit what a worker that stopped left behind, review the whole diff, run its full suite or gate once and close the panes with `ringmaster stop --crew`. As director, push its default branch when the gate is green. Release only when the owner asks.
       #|
       #|When the person wants to try the result, read [trying a build](help:try-build) first: they wait for the build alone, never for the tests.
       #|

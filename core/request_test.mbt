@@ -25,7 +25,8 @@ test "every command's request reads back as it was written" {
     List(all=false),
     List(all=true),
     Show(worker="1"),
-    Stop(worker=["1", "2"], all=false),
+    Stop(worker=["1", "2"], crew=None, all=false),
+    Stop(worker=[], crew=Some("shop"), all=false),
     Edit(
       worker="1",
       task=None,

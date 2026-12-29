@@ -371,7 +371,8 @@ async fn Crew::brief(self : Crew, worker : Worker) -> String {
   let before = self
     .needs(worker.id)
     .map(need => {
-      "\n\nDONE BEFORE YOU, by \"\{need.name}\", its report:\n\{need.result.unwrap_or("")}"
+      let place = if need.dir == worker.dir { "" } else { " in \{need.dir}" }
+      "\n\nDONE BEFORE YOU, by \"\{need.name}\"\{place}, its report:\n\{need.result.unwrap_or("")}"
     })
     .join("")
   // It ran before: at a limit, or it is tried again.
@@ -460,36 +461,6 @@ async fn directory(dir : String?) -> String {
         fix="give one that is there",
       )
   }
-}
-
-///|
-/// Why no worker may start in `dir`, if so: this director's workers, but for
-/// `id`, are all in others, counting those with a task unfinished, or done
-/// with a pane that can be told more. Asked in the transaction that puts a worker there, so of two at once
-/// in two directories one is refused; raised after it, which would call it the
-/// store's fault.
-fn Crew::one_directory(
-  self : Crew,
-  tx : @db.Tx,
-  dir : String,
-  id~ : Int64 = 0,
-) -> Error? raise {
-  let held = tx
-    .query(
-      "SELECT \{columns} FROM workers WHERE director = ? AND id != ? AND state NOT IN ('stopped', 'exited') AND (state != 'done' OR block != '') ORDER BY id",
-      [Text(self.director), Int64(id)],
-    )
-    .map(worker_of)
-  guard held is [first, ..] && !held.iter().any(w => w.dir == dir) else {
-    return None
-  }
-  Some(
-    Refuse(
-      Usage,
-      message="your workers all edit one directory, \{first.dir} (worker \{first.id}, \{first.name}): none starts in \{dir}",
-      fix="give `--dir '\{first.dir}'`, and each worker files of its own there; for work elsewhere, wait until those are done, then `\{@core.binary} stop --all`",
-    ),
-  )
 }
 
 ///|
@@ -609,13 +580,9 @@ async fn Crew::start(
   if unknown_roles(task.roles) is Some(refused) {
     return refused
   }
-  let (placed, _) = self.store.write(dry_run=false, tx => {
-    match self.one_directory(tx, dir) {
-      Some(error) => Err(error)
-      None => Ok(self.insert(tx, crew, dir, task, after))
-    }
+  let id = self.enter(_ => [{ id: 0, name: task.name, crew, dir, }], tx => {
+    self.insert(tx, crew, dir, task, after)
   })
-  let id = placed.unwrap_or_error()
   let warnings = self.shared(self.get(id))
   let tab = {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
@@ -662,10 +629,7 @@ async fn Crew::plan(
       }
     }
   }
-  let (placed, _) = self.store.write(dry_run=false, tx => {
-    if self.one_directory(tx, dir) is Some(error) {
-      return Err(error)
-    }
+  let ids = self.enter(_ => [{ id: 0, name: "", crew, dir, }], tx => {
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
@@ -676,9 +640,8 @@ async fn Crew::plan(
         need(tx, ids[i], [first])
       }
     }
-    Ok(ids)
+    ids
   })
-  let ids = placed.unwrap_or_error()
   let warnings = @crew.clashes(plan)
   if self.advance() is Some(Refuse(_, message~, ..)) {
     warnings.push(message)
@@ -701,21 +664,15 @@ async fn Crew::retry(
   let worker = self.find(name)
   let id = worker.id
   let wish = choices(engines)
-  let (placed, _) = self.store.write(dry_run=false, tx => {
-    if self.one_directory(tx, worker.dir, id~) is Some(error) {
-      return Err(error)
-    }
-    Ok(
-      change(
-        tx,
-        id,
-        "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
-        [if wish.is_empty() { Null } else { kept(wish) }],
-        when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
-      ),
+  let set = self.enter(_ => [worker.place()], tx => {
+    change(
+      tx,
+      id,
+      "state = 'queued', wish = COALESCE(?, wish), engine = '', model = NULL, account = NULL, block = '', result = NULL, told = 0, nudged = 0, idle_since = NULL",
+      [if wish.is_empty() { Null } else { kept(wish) }],
+      when="state IN ('exited', 'stopped', 'limited', 'silent', 'blocked')",
     )
   })
-  let set = placed.unwrap_or_error()
   guard set else {
     raise Refuse(
       Usage,
@@ -730,18 +687,26 @@ async fn Crew::retry(
 }
 
 ///|
-/// `take`: this pane directs the crew from now.
-fn Crew::take(self : Crew, crew : String) -> @core.Answer raise {
-  let ids = self.store.read(tx => {
+/// `take`: this pane directs the crew from now, all of it or none.
+async fn Crew::take(self : Crew, crew : String) -> @core.Answer {
+  let titled = (tx : @db.Tx, when : String) => {
     tx
-    .query("SELECT id FROM workers WHERE crew = ? ORDER BY id", [Text(crew)])
-    .map(row => row.int64(0))
-  })
-  if ids.is_empty() {
-    raise no_crew(crew)
+    .query(
+      "SELECT \{columns} FROM workers WHERE crew = ? AND (\{when}) ORDER BY id",
+      [Text(crew)],
+    )
+    .map(worker_of)
   }
-  for id in ids {
-    self.set(id, "director = ?", [Text(self.director)]) |> ignore
+  let taken = self.enter(tx => titled(tx, active).map(w => w.place()), tx => {
+    let workers = titled(tx, "1")
+    for worker in workers {
+      change(tx, worker.id, "director = ?", [Text(self.director)], when="1")
+      |> ignore
+    }
+    workers
+  })
+  if taken.is_empty() {
+    raise no_crew(crew)
   }
   self.list(all=false)
 }
@@ -1003,9 +968,7 @@ async fn Crew::answer(
 ///|
 /// Tend active panes together, skipping the crew's closed reports.
 async fn Crew::tend_all(self : Crew) -> Unit {
-  let workers = self.mine(
-    when="state NOT IN ('stopped', 'queued', 'exited') AND (state != 'done' OR block != '')",
-  )
+  let workers = self.mine(when="state != 'queued' AND \{active}")
   @async.with_task_group(group => {
     for worker in workers {
       group.spawn_bg(() => {
@@ -1099,6 +1062,7 @@ async fn Crew::wait(
         news.review.map(w => {
           "worker": Json::string(w.id.to_string()),
           "name": Json::string(w.name),
+          "dir": Json::string(w.dir),
         }),
       )
       if !news.review.is_empty() {
@@ -1286,23 +1250,29 @@ fn Crew::report(
 }
 
 ///|
-/// `stop`: closes the panes of the workers named, or of all.
+/// `stop`: closes the panes of the workers named, of a crew, or of all.
 async fn Crew::stop(
   self : Crew,
   names : Array[String],
+  crew~ : String?,
   all~ : Bool,
 ) -> @core.Answer {
-  if names.is_empty() != all {
-    raise Refuse(
-      Usage,
-      message="name the workers to stop, or give `--all`",
-      fix="`\{@core.binary} list` lists them",
-    )
-  }
-  let workers = if all {
-    self.mine()
-  } else {
-    names.map(name => self.find(name))
+  let workers = match (names, crew, all) {
+    ([_, ..], None, false) => names.map(name => self.find(name))
+    ([], Some(crew), false) => {
+      let workers = self.mine().filter(w => w.crew == crew)
+      if workers.is_empty() {
+        raise no_crew(crew)
+      }
+      workers
+    }
+    ([], None, true) => self.mine()
+    _ =>
+      raise Refuse(
+        Usage,
+        message="name the workers to stop, or give one of `--crew` and `--all`",
+        fix="`\{@core.binary} list` lists them",
+      )
   }
   let stopped = []
   for worker in workers {

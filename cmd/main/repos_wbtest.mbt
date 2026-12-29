@@ -1,0 +1,309 @@
+///|
+/// Runs git on `args`, untouched by the config of whoever runs the tests.
+async fn git(args : Array[String]) -> Unit {
+  let ran = @process.run(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@example.com", ..args],
+    extra_env={ "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1" },
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  )
+  assert_eq(ran.exit_code, 0, msg=ran.stderr_text())
+}
+
+///|
+/// A new repository `name` of two commits and no remote; answers its
+/// directory.
+async fn CrewEnv::repository(self : CrewEnv, name : String) -> String {
+  let dir = "\{@fs.realpath(self.standin)}/\{name}"
+  git(["init", "-q", dir])
+  @fs.mkdir("\{dir}/src")
+  @fs.write_text("\{dir}/src/name", name)
+  git(["-C", dir, "add", "."])
+  git(["-C", dir, "commit", "-q", "-m", "Begin \{name}"])
+  git(["-C", dir, "commit", "-q", "--allow-empty", "-m", "Go on"])
+  dir
+}
+
+///|
+/// The line that starts `name` of `crew` in `dir`.
+fn start_in(dir : String, crew : String, name : String) -> Array[String] {
+  ["start", "--crew", crew, "--name", name, "--task", "Work.", "--dir", dir]
+}
+
+///|
+/// Runs `args`, which must be refused as a usage fault; answers its message
+/// and its fix.
+async fn CrewEnv::barred(
+  self : CrewEnv,
+  args : Array[String],
+  rex_block~ : String = "block:0",
+) -> (String, String) {
+  let (code, out, err) = self.run(args, rex_block~)
+  assert_eq((code, err), (2, ""), msg="\{args.join(" ")}: \{out}")
+  guard obj_arr(parse_obj(out), "faults") is [fault] else {
+    fail("not one fault: \{out}")
+  }
+  let fault = as_obj(fault)
+  (obj_str(fault, "message"), obj_str(fault, "fix"))
+}
+
+///|
+async test "one director works in two repositories at once: list, wait, --after and briefs keep them apart" {
+  with_crew(env => {
+    let app = env.repository("app")
+    let lib = env.repository("lib")
+    env.ok(start_in(app, "shop", "api")) |> ignore
+    env.ok(start_in(app, "shop", "db")) |> ignore
+    assert_eq(
+      env.words(["list"]),
+      (
+        #|worker 1 "api": working, on codex (account codex-1)
+        #|worker 2 "db": working, on codex (account codex-1)
+      ),
+    )
+    let one = env.words(["wait", "--timeout", "0"], exit=19)
+    assert_true(
+      one.contains("still working: worker 1 \"api\", worker 2 \"db\""),
+      msg=one,
+    )
+
+    env.ok(start_in(lib, "till", "ui")) |> ignore
+    let brief = env.opened()[2]
+    assert_true(brief.contains("right now: none now"), msg=brief)
+    assert_true(brief.contains("no worktree, clone or copy"), msg=brief)
+    env.ok([..start_in(lib, "till", "docs"), "--after", "api"]) |> ignore
+    assert_eq(
+      env.words(["list"]),
+      (
+        #|worker 1 "api" in app: working, on codex (account codex-1)
+        #|worker 2 "db" in app: working, on codex (account codex-1)
+        #|worker 3 "ui" in lib: working, on codex (account codex-1)
+        #|worker 4 "docs" in lib: queued, after api (working)
+      ),
+    )
+
+    // The one `wait` tells of `app`, and starts what waited in `lib`.
+    env.ok(["done", "api", "--result", "Built."]) |> ignore
+    let told = env.words(["wait"])
+    assert_true(
+      told.contains("worker 1 \"api\" in app is awaiting review"),
+      msg=told,
+    )
+    assert_true(told.contains("worker 3 \"ui\" in lib"), msg=told)
+    assert_true(
+      told.contains("To close after review: worker 1 \"api\" in app\n"),
+      msg=told,
+    )
+    let docs = env.listed("docs")
+    assert_eq((obj_str(docs, "state"), obj_str(docs, "dir")), ("working", lib))
+    let brief = env.opened()[3]
+    assert_true(
+      brief.contains("DONE BEFORE YOU, by \"api\" in \{app}, its report:"),
+      msg=brief,
+    )
+
+    // One repository's crew is closed; the other's works on.
+    let stopped = env.ok(["stop", "--crew", "shop"])
+    assert_eq(obj_arr(stopped, "stopped"), [
+      Json::string("1"),
+      Json::string("2"),
+    ])
+    assert_eq(states(env.ok(["list"]), "workers"), [
+      "ui:working", "docs:working",
+    ])
+    assert_true(env.block_exists("block:3"))
+    assert_eq(obj_arr(env.ok(["stop", "--crew", "shop"]), "stopped"), [])
+  })
+}
+
+///|
+async test "two repositories whose directories have one name are told apart by their paths" {
+  with_crew(env => {
+    @fs.mkdir("\{env.standin}/mine")
+    @fs.mkdir("\{env.standin}/theirs")
+    let mine = env.repository("mine/app")
+    let theirs = env.repository("theirs/app")
+    env.ok(start_in(mine, "shop", "api")) |> ignore
+    env.ok(start_in(theirs, "till", "ui")) |> ignore
+    let words = env.words(["list"])
+    assert_true(words.contains("\"api\" in \{mine}: "), msg=words)
+    assert_true(words.contains("\"ui\" in \{theirs}: "), msg=words)
+  })
+}
+
+///|
+async test "within a repository there is one directory: a worktree, clone, copy or subdirectory is refused, and what git cannot tell from one" {
+  with_crew(env => {
+    let app = env.repository("app")
+    let lib = env.repository("lib")
+    let at = name => "\{@fs.realpath(env.standin)}/\{name}"
+    git(["-C", app, "worktree", "add", "-q", at("tree")])
+    git(["clone", "-q", app, at("clone")])
+    git(["clone", "-q", "--depth", "1", "file://\{lib}", at("shallow")])
+    git(["init", "-q", at("empty")])
+    @fs.mkdir(at("plain"))
+    @process.run("cp", ["-R", app, at("copy")]) |> ignore
+    // Work of its own leaves a copy a copy.
+    git(["-C", at("copy"), "commit", "-q", "--allow-empty", "-m", "Part"])
+    git(["-C", app, "commit", "-q", "--allow-empty", "-m", "Ways"])
+
+    env.ok(start_in(app, "shop", "api")) |> ignore
+    for name in ["tree", "clone", "copy", "app/src"] {
+      // Neither the crew's own title nor another gets round it.
+      for crew in ["shop", "till"] {
+        let (message, fix) = env.barred(start_in(at(name), crew, "ui"))
+        assert_eq(
+          message,
+          "`\{at(name)}` is in the same repository as `\{app}`, where your worker 1 (api) is: all your workers in one repository edit one directory",
+        )
+        assert_eq(
+          fix,
+          "work in `\{app}` (`--dir '\{app}'`), each worker on files of its own; or, once the work there is done, `ringmaster stop --worker 1`, then this again",
+        )
+      }
+    }
+    for name in ["plain", "empty", "shallow"] {
+      let (message, fix) = env.barred(start_in(at(name), "till", "ui"))
+      assert_eq(
+        message,
+        "`\{at(name)}` cannot be told from a copy of `\{app}`, where your worker 1 (api) is, and all your workers in one repository edit one directory: git finds no first commit in `\{at(name)}`, which is outside git, has no commit or is a shallow clone",
+      )
+      assert_true(fix.contains("git fetch --unshallow"), msg=fix)
+    }
+
+    // Nor is there a way in beside `start`, or with two repositories.
+    env.ok(start_in(lib, "till", "ui")) |> ignore
+    let plan = at("plan.txt")
+    @fs.write_text(plan, chain)
+    env.barred([
+      "plan",
+      "--crew",
+      "more",
+      "--plan-file",
+      plan,
+      "--dir",
+      at("tree"),
+    ])
+    |> ignore
+    env.ok(["stop", "--crew", "shop"]) |> ignore
+    env.ok(start_in(at("tree"), "wood", "leaf")) |> ignore
+    env.barred(["retry", "api"]) |> ignore
+    env.ok(["edit", "api", "--task", "Work on."]) |> ignore
+    assert_eq(obj_str(env.ok(["show", "api"]), "state"), "stopped")
+    env.barred(["retry", "api"]) |> ignore
+    env.ok(["stop", "--worker", "leaf"]) |> ignore
+    env.ok(["retry", "api"]) |> ignore
+  })
+}
+
+///|
+async test "a directory outside git holds its director as any other does" {
+  with_crew(env => {
+    let plain = "\{@fs.realpath(env.standin)}/plain"
+    @fs.mkdir(plain)
+    let app = env.repository("app")
+    env.ok(start_in(plain, "shop", "api")) |> ignore
+    env.ok(start_in(plain, "till", "db")) |> ignore
+    let (message, fix) = env.barred(start_in(app, "till", "ui"))
+    assert_true(message.contains("no first commit in `\{plain}`"), msg=message)
+    assert_true(fix.contains("stop --worker 1 --worker 2`"), msg=fix)
+  })
+}
+
+///|
+async test "a crew stays in one directory while it is active" {
+  with_crew(env => {
+    let app = env.repository("app")
+    let lib = env.repository("lib")
+    env.ok(start_in(app, "shop", "api")) |> ignore
+    let (message, fix) = env.barred(start_in(lib, "shop", "ui"))
+    assert_eq(
+      message,
+      "the crew `shop` is at work in `\{app}` (worker 1, api), and a crew edits one directory: none of it starts in `\{lib}`",
+    )
+    assert_eq(
+      fix,
+      "give the crew in `\{lib}` a title of its own; or, once the work in `\{app}` is done, `ringmaster stop --worker 1`, then this again",
+    )
+    // Even beside another crew that is there already.
+    env.ok(start_in(lib, "till", "ui")) |> ignore
+    env.barred(start_in(lib, "shop", "db")) |> ignore
+    env.ok(["stop", "--crew", "shop"]) |> ignore
+    env.ok(start_in(lib, "shop", "db")) |> ignore
+  })
+}
+
+///|
+async test "take brings in a crew of another repository, and none that would split one" {
+  with_crew(env => {
+    let heir = "block:heir"
+    let app = env.repository("app")
+    let lib = env.repository("lib")
+    let clone = "\{@fs.realpath(env.standin)}/clone"
+    git(["clone", "-q", app, clone])
+    env.ok(start_in(app, "shop", "api")) |> ignore
+    let theirs = async fn(args : Array[String]) {
+      let (code, out, err) = env.run(args, rex_block=heir)
+      assert_eq((code, err), (0, ""), msg=out)
+    }
+    theirs(start_in(clone, "copied", "db"))
+    theirs(start_in(lib, "till", "ui"))
+    env.barred(["take", "--crew", "copied"]) |> ignore
+    let taken = env.ok(["take", "--crew", "till"])
+    assert_eq(states(taken, "workers"), ["api:working", "ui:working"])
+    // Refused, it is its director's still.
+    let (_, out, _) = env.run(["list"], rex_block=heir)
+    assert_eq(states(parse_obj(out), "workers"), ["db:working"])
+  })
+}
+
+///|
+async test "of starts at once in a repository and its clone, those of one directory get in" {
+  with_crew(env => {
+    let app = env.repository("app")
+    let clone = "\{@fs.realpath(env.standin)}/clone"
+    git(["clone", "-q", app, clone])
+    // With a worker elsewhere each start runs git, between reading who is
+    // there and going in.
+    let lib = env.repository("lib")
+    env.ok(start_in(lib, "till", "ui")) |> ignore
+    let codes = []
+    @async.with_task_group(group => {
+      for i in 0..<6 {
+        let dir = if i % 2 == 0 { app } else { clone }
+        group.spawn_bg(() => {
+          codes.push(env.run(start_in(dir, "crew \{i}", "w\{i}")).0)
+        })
+      }
+    })
+    let dirs = obj_arr(env.ok(["list"]), "workers")
+      .map(json => obj_str(as_obj(json), "dir"))
+      .filter(dir => dir != lib)
+    assert_eq(dirs.length(), 3)
+    assert_true(dirs.all(dir => dir == dirs[0]))
+    assert_eq(codes.filter(code => code == 2).length(), 3)
+  })
+}
+
+///|
+async test "stop takes workers, a crew or all, and names a crew there is not" {
+  with_crew(env => {
+    env.ok(["start", "--crew", "shop", "--name", "api", "--task", "Work."])
+    |> ignore
+    for
+      args in [
+        ["stop"],
+        ["stop", "--crew", "shop", "--all"],
+        ["stop", "--crew", "shop", "--worker", "api"],
+      ] {
+      let (message, _) = env.barred(args)
+      assert_true(message.contains("`--crew`"), msg=message)
+    }
+    let (code, out, _) = env.run(["stop", "--crew", "shop 2"])
+    assert_eq(code, 40, msg=out)
+    assert_true(out.contains("no crew `shop 2`"), msg=out)
+    assert_eq(states(env.ok(["list"]), "workers"), ["api:working"])
+  })
+}

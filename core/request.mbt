@@ -18,7 +18,7 @@ pub(all) enum Request {
   /// `show`, as `--help` says.
   Show(worker~ : String)
   /// `stop`, as `--help` says.
-  Stop(worker~ : Array[String], all~ : Bool)
+  Stop(worker~ : Array[String], crew~ : String?, all~ : Bool)
   /// `edit`, as `--help` says.
   Edit(worker~ : String, task~ : String?, task_file~ : String?, file~ : Array[String], after~ : Array[String], no_after~ : Bool, engine~ : Array[String], kind~ : String?, role~ : Array[String])
   /// `retry`, as `--help` says.
@@ -66,8 +66,8 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("tell", [("worker", ToJson::to_json(worker)), ("text", @help.nullable(text)), ("text_file", @help.nullable(text_file))])
     List(all~) => @help.tagged("list", [("all", ToJson::to_json(all))])
     Show(worker~) => @help.tagged("show", [("worker", ToJson::to_json(worker))])
-    Stop(worker~, all~) =>
-      @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("all", ToJson::to_json(all))])
+    Stop(worker~, crew~, all~) =>
+      @help.tagged("stop", [("worker", ToJson::to_json(worker)), ("crew", @help.nullable(crew)), ("all", ToJson::to_json(all))])
     Edit(worker~, task~, task_file~, file~, after~, no_after~, engine~, kind~, role~) =>
       @help.tagged("edit", [("worker", ToJson::to_json(worker)), ("task", @help.nullable(task)), ("task_file", @help.nullable(task_file)), ("file", ToJson::to_json(file)), ("after", ToJson::to_json(after)), ("no_after", ToJson::to_json(no_after)), ("engine", ToJson::to_json(engine)), ("kind", @help.nullable(kind)), ("role", ToJson::to_json(role))])
     Retry(worker~, engine~) =>
@@ -105,7 +105,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("list", None) => List(all=fields.or("all", false))
     ("show", None) => Show(worker=fields.need("worker"))
     ("stop", None) =>
-      Stop(worker=fields.need("worker"), all=fields.or("all", false))
+      Stop(worker=fields.need("worker"), crew=fields.optional("crew"), all=fields.or("all", false))
     ("edit", None) =>
       Edit(worker=fields.need("worker"), task=fields.optional("task"), task_file=fields.optional("task_file"), file=fields.need("file"), after=fields.need("after"), no_after=fields.or("no_after", false), engine=fields.need("engine"), kind=fields.optional("kind"), role=fields.need("role"))
     ("retry", None) =>

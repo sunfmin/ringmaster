@@ -1,7 +1,7 @@
 # Glossary
 
-- **Director**: The AI agent (or person) running `ringmaster` to dispatch tasks, wait on worker events, answer questions, and stop panes.
-- A **crew** is the group of workers started under one `--crew` title. All of a director's workers edit one directory at a time.
+- **Director**: The AI agent (or person) running `ringmaster` to dispatch tasks, wait on worker events, answer questions, and stop panes. It can direct crews in several repositories at once; in each repository all its workers edit one directory.
+- A **crew** is the group of workers started under one `--crew` title, all in one directory while it is active.
 - A **tab** in Rex holds up to four worker panes. New workers fill gaps in their crew's tabs first. A new tab takes the first unused title in the series `<crew>`, `<crew> 2`, `<crew> 3` and so on.
 - An **active crew** has an unfinished task or an open pane. `ringmaster list` groups its finished workers with closed panes on one line. `--all` lists them individually.
 - **Worker**: One interactive `codex`, `agy`, or `claude` session, launched through `stablehand` where there is one, tracked by numeric id, name, account, main files, and state (`working`, `done`, `asking`, `blocked`, `silent`, `exited`, `limited`, `stopped`, or `queued`).

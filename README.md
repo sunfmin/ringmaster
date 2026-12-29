@@ -1,6 +1,6 @@
 # ringmaster
 
-`ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in Rex panes, all editing one directory in parallel.
+`ringmaster` is a CLI for an AI agent (the director) to launch and coordinate interactive `codex`, `agy`, and `claude` workers in Rex panes, side by side in one directory of each repository it works in, several repositories at once.
 
 ## Install
 

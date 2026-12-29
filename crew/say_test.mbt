@@ -313,3 +313,40 @@ test "show tells the task, the last report and the screen; the short answers are
     assert_eq(@crew.say(one.0), one.1)
   }
 }
+
+///|
+test "workers in one directory are said without it; in two, each with its name, or its path where the names are alike" {
+  let worker = (name : String, dir : String) => {
+    let json : Json = {
+      "worker": "1",
+      "name": name,
+      "state": "working",
+      "dir": dir,
+    }
+    json
+  }
+  let listed = (one : String, two : String) => {
+    @crew.say({ "workers": [worker("api", one), worker("ui", two)] })
+  }
+  assert_eq(
+    listed("/a/app", "/a/app"),
+    "worker 1 \"api\": working\nworker 1 \"ui\": working",
+  )
+  assert_eq(
+    listed("/a/app", "/a/lib"),
+    "worker 1 \"api\" in app: working\nworker 1 \"ui\" in lib: working",
+  )
+  assert_eq(
+    listed("/a/app", "/b/app"),
+    "worker 1 \"api\" in /a/app: working\nworker 1 \"ui\" in /b/app: working",
+  )
+  assert_eq(
+    @crew.say({
+      "events": [],
+      "working": [worker("api", "/a/app")],
+      "awaiting_review": [worker("ui", "/a/lib")],
+      "stop_command": "ringmaster stop --worker 1",
+    }),
+    "no news\n\nstill working: worker 1 \"api\" in app\n\nTo close after review: worker 1 \"ui\" in lib\nringmaster stop --worker 1",
+  )
+}
