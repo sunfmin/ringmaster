@@ -461,7 +461,15 @@ async test "a refusal for a worker's state offers only what that state can take"
     offered(["retry", "api"], 2, stop)
     offered(["edit", "api", "--no-after"], 2, "\{stop} and `retry`")
     env.ok(["stop", "--worker", "api"]) |> ignore
-    offered(more, 40, "`ringmaster retry 1\{on} starts its task again")
+    let retry = "`ringmaster retry 1\{on} starts its task again"
+    offered(more, 40, retry)
+    env.ok(["retry", "api"]) |> ignore
+    @fs.write_text(
+      "\{env.standin}/block:2.process",
+      "{\"last_exit\":{\"exit_code\":1}}",
+    )
+    assert_eq(states(env.ok(["list"]), "workers"), ["api:exited", "ui:queued"])
+    offered(more, 40, retry)
     env.ok(["retry", "api"]) |> ignore
 
     // Its pane closed, one that is done stays so: `stop` opens no way.
