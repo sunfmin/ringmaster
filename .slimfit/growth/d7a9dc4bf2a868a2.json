@@ -1,0 +1,10 @@
+{
+  "tree": "d176de6911c3411584902b4fb4d357d8a99e917e+d1fba762150c532c",
+  "lines": 105,
+  "serves": "The owner, 2026-12-29: a group of workers for each repository, several repositories in parallel",
+  "considered": "keeping one_directory in service/crew.mbt and comparing git's common directory and origin URL (two reads, a rule for spelling URLs, and a copy without a remote gets in); storing each worker's repository (a migration for a fact git holds)",
+  "reviewer": "ae6e0da47a38662b4",
+  "author": "ac69591fdae78b0bb",
+  "cut": "one helper for the three refusals in Place::barred; no deduplicated list of directories; write first and check after in one transaction, so Place and the entering callback go; Crew::take's query inlined; say.mbt's placed as one pass that sets the place in the workers it is given",
+  "answer": "made all five, 153 to 105 lines net; what is left is the rule and its three refusals, the reading of first commits, stop --crew, and the place in the words of list and wait"
+}

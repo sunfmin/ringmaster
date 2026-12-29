@@ -1,0 +1,42 @@
+{
+  "tree": "d176de6911c3411584902b4fb4d357d8a99e917e+d1fba762150c532c",
+  "picker": "a53389ae8f408f4f5",
+  "author": "ac69591fdae78b0bb",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "core/request.mbt:108:93: replace false with true in from_json [m-6542af070a5deedc]",
+        "why": "a stop request without all could become stop-all",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:374:22: replace need.dir == worker.dir with false in Crew::brief [m-875e2fbd9fd0fbdf]",
+        "why": "no test that a report from the same directory carries no place",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/repository.mbt:93:6: replace !held.any(other => other.dir == dir) with true in Worker::barred [m-52bb4f649c932a56]",
+        "why": "git run needlessly, unseen",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/repository.mbt:104:6: replace !held.any(other => other.dir == dir) with true in Place::barred [m-bd7757b3dec85be7]",
+        "why": "git run needlessly, unseen",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "service/repository.mbt:107:10: replace !dirs.contains(other.dir) with true in Place::barred [m-f40a297b11d197bb]",
+        "why": "the dedupe may be needless",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      }
+    ]
+  },
+  "added_lines": 196
+}
