@@ -198,25 +198,33 @@ fn Crew::no_worker(self : Crew, name : String) -> Error {
 
 ///|
 /// The worker `name` names: an id, or this director's of that name, the one
-/// that is active, else the latest. A name that fits several active ones is
-/// refused: they can be in several repositories.
+/// that is active, else the latest. A name that fits several active ones, or
+/// none active and those that ended in several directories, is refused: a
+/// wrong guess would land in another repository.
 fn Crew::find(self : Crew, name : String) -> Worker raise {
   let id = Some(@string.parse_int64(name)) catch { _ => None }
   if id is Some(id) {
     return self.get(id)
   }
+  let named = self.mine().filter(w => w.name == name)
   let open = self.mine(when=active).filter(w => w.name == name)
-  if open is [_, _, ..] {
-    let ids = open.map(w => "`\{w.id}`").join(" or ")
-    let those = open.map(w => "\{w.id} (crew `\{w.crew}`, in \{w.dir})")
+  let fit = if open.is_empty() && named.any(w => w.dir != named[0].dir) {
+    named
+  } else {
+    open
+  }
+  if fit is [_, _, ..] {
+    let ids = fit.map(w => "`\{w.id}`").join(" or ")
+    let those = fit.map(w => "\{w.id} (crew `\{w.crew}`, in \{w.dir})")
     raise Refuse(
       Usage,
-      message="`\{name}` fits \{open.length()} of your workers: \{those.join(", ")}",
+      message="`\{name}` fits \{fit.length()} of your workers: \{those.join(", ")}",
       fix="give the id of the one you mean, \{ids}, for the name",
     )
   }
-  let named = [..self.mine().filter(w => w.name == name), ..open]
-  guard named.last() is Some(worker) else { raise self.no_worker(name) }
+  guard [..named, ..open].last() is Some(worker) else {
+    raise self.no_worker(name)
+  }
   worker
 }
 
@@ -709,7 +717,7 @@ async fn Crew::retry(
     raise Refuse(
       Usage,
       message="\{@crew.say(self.json(worker))}. There is nothing to try again.",
-      fix="`\{self.command("tell \{id}")}` more, or `\{self.stopping([worker])}` first",
+      fix=self.steps(worker),
     )
   }
   self.measure(id)
@@ -1208,8 +1216,31 @@ fn Crew::gone(self : Crew, worker : Worker) -> Error {
   Refuse(
     NoWorker,
     message="worker \{worker.id} (\{worker.name}) is \{worker.state}: it has no pane",
-    fix="`\{self.command("retry \{worker.id}")}` if it ended, or `\{self.command("start")}` a new one with the task",
+    fix=self.steps(worker),
   )
+}
+
+///|
+/// What a worker refused a command can take as it is: only commands its state
+/// accepts, since one that refuses in turn sends the director in a circle.
+/// Closing its pane opens the way to `then`, but not when it is done.
+fn Crew::steps(
+  self : Crew,
+  worker : Worker,
+  then~ : String = "this again",
+) -> String {
+  let { id, crew, name, dir, state, .. } = worker
+  let tell = "`\{self.command("tell \{id} --text \"…\"")}` gives it more"
+  match state {
+    "queued" =>
+      "`\{self.command("edit \{id} --task \"…\"")}` changes its task before it starts"
+    "stopped" | "exited" =>
+      "`\{self.command("retry \{id}")}` starts its task again"
+    "done" if worker.done_and_closed() =>
+      "`\{self.command("start --crew \{quoted(crew)} --name \{quoted(name)} --dir \{quoted(dir)} --task \"…\"")}` gives the task to a new one"
+    "done" => tell
+    _ => "\{tell}; or, `\{self.stopping([worker])}`, then \{then}"
+  }
 }
 
 ///|

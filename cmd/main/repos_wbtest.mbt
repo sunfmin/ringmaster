@@ -356,7 +356,7 @@ async test "stop takes workers, a crew or all, and names a crew there is not" {
 }
 
 ///|
-async test "a name that fits several active workers is refused with the id of each; one active is meant before a newer that ended" {
+async test "a name that fits several workers, active or ended in several directories, is refused with the id of each; one active is meant before a newer that ended" {
   with_crew(env => {
     let app = env.repository("app")
     let lib = env.repository("lib")
@@ -367,6 +367,16 @@ async test "a name that fits several active workers is refused with the id of ea
     let plan = "\{env.standin}/plan.txt"
     @fs.write_text(plan, "=== next\nafter: api\n\nGo on.")
     let before = env.ok(["db", "export"])
+    let doubted = async fn(args : Array[String]) {
+      let (message, fix) = env.barred(args)
+      assert_eq(
+        message,
+        "`api` fits 2 of your workers: 1 (crew `shop`, in \{app}), 2 (crew `till`, in \{lib})",
+      )
+      assert_eq(
+        fix, "give the id of the one you mean, `1` or `2`, for the name",
+      )
+    }
     for
       args in [
         ["stop", "--worker", "api"],
@@ -381,14 +391,7 @@ async test "a name that fits several active workers is refused with the id of ea
         [..start_in(lib, "till", "docs"), "--after", "api"],
         ["plan", "--crew", "till", "--dir", lib, "--plan-file", plan],
       ] {
-      let (message, fix) = env.barred(args)
-      assert_eq(
-        message,
-        "`api` fits 2 of your workers: 1 (crew `shop`, in \{app}), 2 (crew `till`, in \{lib})",
-      )
-      assert_eq(
-        fix, "give the id of the one you mean, `1` or `2`, for the name",
-      )
+      doubted(args)
     }
     assert_eq(env.ok(["db", "export"]), before)
 
@@ -397,8 +400,20 @@ async test "a name that fits several active workers is refused with the id of ea
     env.ok(["stop", "--worker", "2"]) |> ignore
     assert_eq(obj_str(env.ok(["show", "api"]), "worker"), "1")
     env.ok(["stop", "--worker", "1"]) |> ignore
-    // None active: the newest, as before.
-    assert_eq(obj_str(env.ok(["show", "api"]), "worker"), "2")
+    // None active: a wrong guess would land in another directory.
+    for
+      args in [
+        ["show", "api"],
+        ["retry", "api"],
+        ["edit", "api", "--task", "A"],
+      ] {
+      doubted(args)
+    }
+    // Within one directory a name is used again, and its newest is meant.
+    env.ok(["stop", "--worker", "ui"]) |> ignore
+    env.ok(start_in(lib, "till", "ui")) |> ignore
+    env.ok(["stop", "--worker", "ui"]) |> ignore
+    assert_eq(obj_str(env.ok(["retry", "ui"]), "worker"), "5")
   })
 }
 
@@ -417,6 +432,46 @@ async test "each command a refusal or news prints names the store it was given" 
     let nobody = env.words(["show", "ghost"], exit=40)
     assert_true(nobody.contains("`ringmaster list --all\{on}`"), msg=nobody)
     let nothing = env.words(["retry", "api"], exit=2)
-    assert_true(nothing.contains("`ringmaster tell 1\{on}`"), msg=nothing)
+    assert_true(
+      nothing.contains("`ringmaster tell 1 --text \"…\"\{on}`"),
+      msg=nothing,
+    )
+  })
+}
+
+///|
+async test "a refusal for a worker's state offers only what that state can take" {
+  with_crew(env => {
+    let app = env.repository("app")
+    let on = " --db '\{env.db}'`"
+    let offered = async fn(args : Array[String], exit : Int32, fix : String) {
+      let words = env.words(args, exit~)
+      assert_true(words.contains(fix), msg="\{args.join(" ")}: \{words}")
+      assert_eq(words.contains("ringmaster stop"), fix.contains("stop"))
+    }
+    let more = ["tell", "api", "--text", "More."]
+    env.ok(start_in(app, "shop", "api")) |> ignore
+    env.ok([..start_in(app, "shop", "ui"), "--after", "api"]) |> ignore
+    let edit = "`ringmaster edit 2 --task \"…\"\{on} changes its task before it starts"
+    offered(["tell", "ui", "--text", "More."], 40, edit)
+    offered(["retry", "ui"], 2, edit)
+
+    let tell = "`ringmaster tell 1 --text \"…\"\{on} gives it more"
+    let stop = "\{tell}; or, `ringmaster stop --worker 1\{on}, then this again"
+    offered(["retry", "api"], 2, stop)
+    offered(["edit", "api", "--no-after"], 2, "\{stop} and `retry`")
+    env.ok(["stop", "--worker", "api"]) |> ignore
+    offered(more, 40, "`ringmaster retry 1\{on} starts its task again")
+    env.ok(["retry", "api"]) |> ignore
+
+    // Its pane closed, one that is done stays so: `stop` opens no way.
+    env.ok(["done", "api", "--result", "Built."]) |> ignore
+    offered(["retry", "api"], 2, tell)
+    offered(["edit", "api", "--no-after"], 2, tell)
+    env.ok(["stop", "--worker", "api"]) |> ignore
+    let start = "`ringmaster start --crew 'shop' --name 'api' --dir '\{app}' --task \"…\"\{on}"
+    offered(more, 40, start)
+    offered(["retry", "api"], 2, start)
+    offered(["edit", "api", "--task", "A"], 40, start)
   })
 }

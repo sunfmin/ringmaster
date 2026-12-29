@@ -47,7 +47,7 @@ async fn Crew::under(self : Crew, worker : Worker) -> String {
       raise Refuse(
         NoRole,
         message~,
-        fix="mend that, or `\{self.command("edit \{worker.id}")} --role` another, then `\{self.command("retry \{worker.id}")}`",
+        fix="mend that, or `\{self.command("edit \{worker.id} --role \"…\"")}`, then `\{self.command("retry \{worker.id}")}`",
       )
   }
   let json = @json.parse(out)

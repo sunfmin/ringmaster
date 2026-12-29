@@ -56,7 +56,7 @@ async fn Crew::edit(
     raise Refuse(
       Usage,
       message="\{@crew.say(self.json(worker))}. It waits for none any more.",
-      fix="`\{self.command("tell \{id}")}` what to do, or `\{self.stopping([worker])}`, then `edit` and `retry`",
+      fix=self.steps(worker, then="this again and `retry`"),
     )
   } else {
     self.amend_live(id, edited, wish, tells~)
