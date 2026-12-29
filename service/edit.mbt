@@ -56,7 +56,7 @@ async fn Crew::edit(
     raise Refuse(
       Usage,
       message="\{@crew.say(self.json(worker))}. It waits for none any more.",
-      fix="`\{@core.binary} tell` it what to do, or `\{@core.binary} stop` it, then `edit` and `retry`",
+      fix="`\{self.command("tell \{id}")}` what to do, or `\{self.stopping([worker])}`, then `edit` and `retry`",
     )
   } else {
     self.amend_live(id, edited, wish, tells~)
@@ -92,7 +92,7 @@ async fn Crew::amend_live(
     sets=if tells { again } else { "name = name" },
     when=if tells { hears } else { "1" },
   )
-  guard held else { raise gone(self.get(id)) }
+  guard held else { raise self.gone(self.get(id)) }
   if tells {
     let now = self.get(id)
     self.say(

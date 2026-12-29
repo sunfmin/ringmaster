@@ -302,15 +302,15 @@ async fn Crew::pick(self : Crew, wish : Array[@crew.Choice]) -> Pick {
       return pick
     }
   }
-  raise no_quota(passed)
+  raise self.no_quota(passed)
 }
 
 ///|
-fn no_quota(passed : Array[String]) -> Error {
+fn Crew::no_quota(self : Crew, passed : Array[String]) -> Error {
   Refuse(
     NoEngine,
     message="no engine it may run on has quota: \{passed.join("; ")}",
-    fix="`\{@core.binary} engines` says what has; name that with `--engine`",
+    fix="`\{self.command("engines")}` says what has; name that with `--engine`",
   )
 }
 
@@ -329,7 +329,7 @@ async fn Crew::pick_alone(self : Crew, wish : Array[@crew.Choice]) -> Pick {
   }
   let passed = []
   guard self.first_fit(wish, passed) is Some(pick) else {
-    raise no_quota(passed)
+    raise self.no_quota(passed)
   }
   pick
 }

@@ -113,11 +113,17 @@ fn Crew::json(self : Crew, worker : Worker) -> Json raise {
     json["report_age_seconds"] = Json::number(age.to_double())
   }
   if worker.state == "queued" {
+    let needs = self.needs(worker.id).filter(need => need.state != "done")
     json["waits_for"] = Json::array(
-      self
-      .needs(worker.id)
-      .filter(need => need.state != "done")
-      .map(need => Json::string("\{need.name} (\{need.state})")),
+      needs.map(need => Json::string("\{need.name} (\{need.state})")),
+    )
+    json["needs"] = Json::array(
+      needs.map(need => {
+        "worker": Json::string(need.id.to_string()),
+        "name": Json::string(need.name),
+        "state": Json::string(need.state),
+        "dir": Json::string(need.dir),
+      }),
     )
   }
   Json::object(json)
@@ -177,29 +183,44 @@ fn Crew::get(self : Crew, id : Int64) -> Worker raise {
   let rows = self.store.read(tx => {
     tx.query("SELECT \{columns} FROM workers WHERE id = ?", [Int64(id)])
   })
-  guard rows is [row, ..] else { raise no_worker(id.to_string()) }
+  guard rows is [row, ..] else { raise self.no_worker(id.to_string()) }
   worker_of(row)
 }
 
 ///|
-fn no_worker(name : String) -> Error {
+fn Crew::no_worker(self : Crew, name : String) -> Error {
   Refuse(
     NoWorker,
     message="no worker `\{name}`",
-    fix="see `\{@core.binary} list --all`",
+    fix="see `\{self.command("list --all")}`",
   )
 }
 
 ///|
-/// The worker `name` names: an id, or the latest of this director's of that
-/// name.
+/// The worker `name` names: an id, or this director's of that name, the one
+/// that is active, else the latest. A name that fits several active ones is
+/// refused: they can be in several repositories.
 fn Crew::find(self : Crew, name : String) -> Worker raise {
   let id = Some(@string.parse_int64(name)) catch { _ => None }
   if id is Some(id) {
     return self.get(id)
   }
-  let named = self.mine().filter(w => w.name == name)
-  guard named.last() is Some(worker) else { raise no_worker(name) }
+  let open = self.mine(when=active).filter(w => w.name == name)
+  if open is [_, _, ..] {
+    let ids = open.map(w => "`\{w.id}`").join(" or ")
+    let those = open.map(w => "\{w.id} (crew `\{w.crew}`, in \{w.dir})")
+    raise Refuse(
+      Usage,
+      message="`\{name}` fits \{open.length()} of your workers: \{those.join(", ")}",
+      fix="give the id of the one you mean, \{ids}, for the name",
+    )
+  }
+  let named = if open.is_empty() {
+    self.mine().filter(w => w.name == name)
+  } else {
+    open
+  }
+  guard named.last() is Some(worker) else { raise self.no_worker(name) }
   worker
 }
 
@@ -330,12 +351,27 @@ async fn Crew::launch(
 fn Crew::line(self : Crew, verb : String, id : Int64) -> String {
   let binary = @env.args()[0]
   let binary = if binary.contains("/") { binary } else { @core.binary }
-  "\{binary} \{verb} \{id} \{self.db_option()}"
+  "\{binary} \{verb} \{id} --db \{quoted(self.db)}"
 }
 
 ///|
-fn Crew::db_option(self : Crew) -> String {
-  "--db \{quoted(self.db)}"
+/// `args` as a line the director can run word for word, on this store.
+fn Crew::command(self : Crew, args : String) -> String {
+  "\{@core.binary} \{args}\{store_option(self.db)}"
+}
+
+///|
+/// What a printed command needs after it to open the store at `db`: nothing
+/// for the default one. A `RINGMASTER_DB` set for one command will be gone
+/// when the next is run, so with it set the store is named.
+pub fn store_option(db : String) -> String {
+  let env = @env.get_env_vars()
+  if env.contains("RINGMASTER_DB") ||
+    db != @db.path("", name=@core.binary, env~) {
+    " --db \{quoted(db)}"
+  } else {
+    ""
+  }
 }
 
 ///|
@@ -580,7 +616,9 @@ async fn Crew::start(
   if unknown_roles(task.roles) is Some(refused) {
     return refused
   }
-  let id = self.enter(tx => self.insert(tx, crew, dir, task, after))
+  let id = self.enter(placing=true, tx => {
+    self.insert(tx, crew, dir, task, after)
+  })
   let warnings = self.shared(self.get(id))
   let tab = {
     errdefer self.set(id, "state = 'stopped'", []) |> ignore
@@ -627,7 +665,7 @@ async fn Crew::plan(
       }
     }
   }
-  let ids = self.enter(tx => {
+  let ids = self.enter(placing=true, tx => {
     let ids = plan.map(task => self.insert(tx, crew, dir, task, []))
     for i, task in plan {
       for name in task.after {
@@ -675,7 +713,7 @@ async fn Crew::retry(
     raise Refuse(
       Usage,
       message="\{@crew.say(self.json(worker))}. There is nothing to try again.",
-      fix="`\{@core.binary} tell` it more, or `\{@core.binary} stop` it first",
+      fix="`\{self.command("tell \{id}")}` more, or `\{self.stopping([worker])}` first",
     )
   }
   self.measure(id)
@@ -749,7 +787,7 @@ fn Crew::log(self : Crew, crew : String?) -> @core.Answer raise {
   let crew = match (crew, self.mine().last()) {
     (Some(crew), _) => crew
     (None, Some(worker)) => worker.crew
-    (None, None) => raise no_worker("any")
+    (None, None) => raise self.no_worker("any")
   }
   let (workers, answers, edits) = self.store.read(tx => {
     let workers = tx
@@ -1057,16 +1095,7 @@ async fn Crew::wait(
         }),
       )
       if !news.review.is_empty() {
-        let args = news.review.map(w => "--worker \{w.id}")
-        // A variable set just for wait will be gone when the line is pasted.
-        let env = @env.get_env_vars()
-        if env.contains("RINGMASTER_DB") ||
-          self.db != @db.path("", name=@core.binary, env~) {
-          args.push(self.db_option())
-        }
-        json["stop_command"] = Json::string(
-          "\{@core.binary} stop \{args.join(" ")}",
-        )
+        json["stop_command"] = Json::string(self.stopping(news.review))
       }
       return if timed_out {
         TimedOut(json=Json::object(json).stringify())
@@ -1146,7 +1175,7 @@ async fn Crew::tell(self : Crew, name : String, text : String) -> @core.Answer {
     [Text(added)],
     when=hears,
   )
-  guard set else { raise gone(self.get(id)) }
+  guard set else { raise self.gone(self.get(id)) }
   if worker.state == "asking" {
     self.store.write(dry_run=false, tx => {
       tx.execute(
@@ -1179,11 +1208,11 @@ async fn Crew::say(self : Crew, worker : Worker, text : String) -> Unit {
 
 ///|
 /// The refusal of a worker whose pane is gone.
-fn gone(worker : Worker) -> Error {
+fn Crew::gone(self : Crew, worker : Worker) -> Error {
   Refuse(
     NoWorker,
     message="worker \{worker.id} (\{worker.name}) is \{worker.state}: it has no pane",
-    fix="`\{@core.binary} retry` one that ended, or `\{@core.binary} start` a new one with the task",
+    fix="`\{self.command("retry \{worker.id}")}` if it ended, or `\{self.command("start")}` a new one with the task",
   )
 }
 
@@ -1197,7 +1226,7 @@ async fn Crew::listening(self : Crew, id : Int64) -> Worker {
     let worker = self.get(id)
     if worker.state is ("queued" | "stopped" | "exited") ||
       worker.done_and_closed() {
-      raise gone(worker)
+      raise self.gone(worker)
     }
     if worker.state != "starting" {
       match @crew.dialog(screen(worker.block)) {
@@ -1209,7 +1238,7 @@ async fn Crew::listening(self : Crew, id : Int64) -> Worker {
       raise Refuse(
         NoRex,
         message="\{@crew.say(self.json(worker))}. Its pane takes no text or shows a dialog.",
-        fix="read `\{@core.binary} show \{id}`, and answer its pane with `rex send-key`",
+        fix="read `\{self.command("show \{id}")}`, and answer its pane with `rex send-key`",
       )
     }
     @async.sleep(300)
@@ -1236,7 +1265,7 @@ fn Crew::report(
     [Text(state), Text(text), at, pane, pane],
     when="state NOT IN ('queued', 'stopped')",
   )
-  guard set else { raise gone(worker) }
+  guard set else { raise self.gone(worker) }
   said(self.json(self.get(worker.id)))
 }
 
@@ -1262,7 +1291,7 @@ async fn Crew::stop(
       raise Refuse(
         Usage,
         message="name the workers to stop, or give one of `--crew` and `--all`",
-        fix="`\{@core.binary} list` lists them",
+        fix="`\{self.command("list")}` lists them",
       )
   }
   let stopped = []

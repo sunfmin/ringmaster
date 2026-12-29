@@ -27,7 +27,7 @@ pub fn pasted(String) -> String
 
 pub fn place(Array[(String, Int32, Int32)]) -> (String, String)?
 
-pub fn say(@json.Json) -> String
+pub fn say(@json.Json, on? : String) -> String
 
 pub fn status(@json.Json) -> String?
 

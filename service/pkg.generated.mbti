@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn handle(@core.Request, db~ : String) -> @core.Answer
 
+pub fn store_option(String) -> String
+
 // Errors
 
 // Types and methods

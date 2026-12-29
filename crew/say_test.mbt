@@ -90,7 +90,7 @@ test "an engine is told by its quota, a queued task by what it waits for" {
           "state": "queued",
           "engine": null,
           "engines": ["codex", "claude/opus"],
-          "waits_for": ["db (working)"],
+          "needs": [{ "worker": "1", "name": "db", "state": "working" }],
           "files": ["src"],
         },
       ],
@@ -255,7 +255,7 @@ test "news of a worker that cannot go on says the command to run next" {
       ],
       "working": [],
       "queued": [
-        { "worker": "5", "name": "next", "state": "queued", "waits_for": [] },
+        { "worker": "5", "name": "next", "state": "queued", "needs": [] },
       ],
     }),
     (
@@ -348,5 +348,45 @@ test "workers in one directory are said without it; in two, each with its name, 
       "stop_command": "ringmaster stop --worker 1",
     }),
     "no news\n\nstill working: worker 1 \"api\" in app\n\nTo close after review: worker 1 \"ui\" in lib\nringmaster stop --worker 1",
+  )
+}
+
+///|
+test "what a queued worker waits for is told apart by its place, or by its id where that is one too" {
+  let worker = (id : String, name : String, dir : String, needs : Array[Json]) => {
+    let json : Json = {
+      "worker": id,
+      "name": name,
+      "state": "queued",
+      "dir": dir,
+      "needs": Json::array(needs),
+    }
+    json
+  }
+  let need = (id : String, dir : String) => {
+    let json : Json = {
+      "worker": id,
+      "name": "api",
+      "state": "working",
+      "dir": dir,
+    }
+    json
+  }
+  // Alone, one line: the place only where it is another.
+  assert_eq(
+    @crew.say(worker("3", "ui", "/a/lib", [need("1", "/a/lib")])),
+    "worker 3 \"ui\": queued, after api (working)",
+  )
+  assert_eq(
+    @crew.say(worker("3", "ui", "/a/lib", [need("1", "/a/app")])),
+    "worker 3 \"ui\" in lib: queued, after api in app (working)",
+  )
+  assert_eq(
+    @crew.say({
+      "workers": [
+        worker("3", "ui", "/a/lib", [need("1", "/a/lib"), need("2", "/a/lib")]),
+      ],
+    }),
+    "worker 3 \"ui\": queued, after api (worker 1, working), api (worker 2, working)",
   )
 }

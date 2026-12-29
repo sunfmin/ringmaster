@@ -1,8 +1,9 @@
 ///|
 /// A command's answer, its JSON, as the few lines an agent reads: who has
 /// news and its report whole, who still works, what to run next. It may add a
-/// `place` to the workers in `answer`.
-pub fn say(answer : Json) -> String {
+/// `place` to the workers in `answer`. `on` ends each command it prints: the
+/// option that names the store, where one is needed.
+pub fn say(answer : Json, on~ : String = "") -> String {
   name_places(answer)
   // One shape after another, not one `match` of them all: the compiler
   // writes that out for every mix of their fields, and each shape doubles it.
@@ -30,7 +31,7 @@ pub fn say(answer : Json) -> String {
     }
   }
   if list(answer, "events") is Some(events) {
-    return waited(events, answer)
+    return waited(events, answer, on)
   }
   if list(answer, "answers") is Some(answers) {
     return logged(answers, answer)
@@ -81,33 +82,54 @@ fn list(json : Json, name : String) -> Array[Json]? {
 }
 
 ///|
-/// Gives each worker `answer` shows a `place`, when they are in more than one
-/// directory: the directory's name, or its whole path where two have one name.
+/// Gives each worker `answer` shows, and each that one waits for, a `place`,
+/// when they are in more than one directory: the directory's name, or its whole
+/// path where two have one name. One waited for is `alike` when another of its
+/// name is in its directory.
 fn name_places(answer : Json) -> Unit {
-  let shown = []
+  let workers = [answer]
   for key in ["workers", "events", "working", "queued", "awaiting_review"] {
-    for worker in list(answer, key).unwrap_or([]) {
-      if worker is Object(fields) && text(worker, "dir") is dir && dir != "" {
-        shown.push((fields, dir))
-      }
+    workers.append(list(answer, key).unwrap_or([]))
+  }
+  let needs = workers
+    .map(worker => list(worker, "needs").unwrap_or([]))
+    .flatten()
+  let dir = worker => text(worker, "dir")
+  let shown = [..workers, ..needs].filter(worker => dir(worker) != "")
+  for need in needs {
+    if need is Object(fields) &&
+      shown.any(other => {
+        text(other, "name") == text(need, "name") &&
+        dir(other) == dir(need) &&
+        text(other, "worker") != text(need, "worker")
+      }) {
+      fields["alike"] = Json::boolean(true)
     }
   }
-  guard shown.any(one => one.1 != shown[0].1) else { return }
-  let base = (dir : String) => {
-    dir.split("/").last().map(name => name.to_owned()).unwrap_or(dir)
+  guard shown.any(worker => dir(worker) != dir(shown[0])) else { return }
+  let base = worker => {
+    dir(worker).split("/").last().map(name => name.to_owned()).unwrap_or("")
   }
   let alike = shown.any(one => {
-    shown.any(two => one.1 != two.1 && base(one.1) == base(two.1))
+    shown.any(two => dir(one) != dir(two) && base(one) == base(two))
   })
-  for (fields, dir) in shown {
-    fields["place"] = Json::string(if alike { dir } else { base(dir) })
+  for worker in shown {
+    if worker is Object(fields) {
+      fields["place"] = Json::string(
+        if alike {
+          dir(worker)
+        } else {
+          base(worker)
+        },
+      )
+    }
   }
 }
 
 ///|
 /// The answer of `wait`: its `events`, and who goes on.
-fn waited(events : Array[Json], answer : Json) -> String {
-  let parts = events.map(news)
+fn waited(events : Array[Json], answer : Json, on : String) -> String {
+  let parts = events.map(worker => news(worker, on))
   if events.is_empty() {
     parts.push("no news")
   }
@@ -195,13 +217,34 @@ fn state(worker : Json) -> String {
 /// A worker on one line: its state, what it runs on, its files, and what it
 /// waits for.
 fn line(worker : Json) -> String {
-  let waits = match worker {
-    { "waits_for": Array([_, ..] as needs), .. } =>
-      ", after " + needs.map(string).join(", ")
-    { "waits_for": Array(_), .. } => ", can start"
-    _ => ""
+  let waits = match list(worker, "needs") {
+    Some([_, ..] as needs) => ", after " + needs.map(needed).join(", ")
+    Some(_) => ", can start"
+    None => ""
   }
   "\{title(worker)}: \{state(worker)}\{engine(worker)}\{roles(worker)}\{claims(worker)}\{waits}"
+}
+
+///|
+/// One that a worker waits for: `api in shop (working)`.
+fn needed(need : Json) -> String {
+  let id = if need is { "alike": True, .. } {
+    "worker \{text(need, "worker")}, "
+  } else {
+    ""
+  }
+  "\{text(need, "name")}\{place_of(need)} (\{id}\{text(need, "state")})"
+}
+
+///|
+/// ` in shop` where [name_places] gave the worker a place.
+fn place_of(worker : Json) -> String {
+  let place = text(worker, "place")
+  if place == "" {
+    ""
+  } else {
+    " in \{place}"
+  }
 }
 
 ///|
@@ -332,32 +375,30 @@ fn can_run(row : Json) -> String {
 ///|
 /// A worker's news: what happened, its words, and what to do where that is
 /// not plain.
-fn news(worker : Json) -> String {
+fn news(worker : Json, on : String) -> String {
   let id = text(worker, "worker")
   let result = text(worker, "result")
   let head = title(worker)
   match text(worker, "state") {
     "done" => "\{head} is \{state(worker)}\{spent(worker)}:\n\{result}"
     "asking" =>
-      "\{head} asks:\n\{result}\nanswer it: ringmaster tell \{id} --text \"…\""
+      "\{head} asks:\n\{result}\nanswer it: ringmaster tell \{id} --text \"…\"\{on}"
     "blocked" =>
-      "\{head} is blocked by a dialog in its pane.\nsee it: ringmaster show \{id}; answer it: rex send-key -b \{text(worker, "block")} <key>"
+      "\{head} is blocked by a dialog in its pane.\nsee it: ringmaster show \{id}\{on}; answer it: rex send-key -b \{text(worker, "block")} <key>"
     "silent" =>
-      "\{head} stopped without a report, though asked for one.\nsee why: ringmaster show \{id}; then: ringmaster tell \{id} --text \"…\""
+      "\{head} stopped without a report, though asked for one.\nsee why: ringmaster show \{id}\{on}; then: ringmaster tell \{id} --text \"…\"\{on}"
     "limited" =>
-      "\{head} ran out of quota\{engine(worker)}, and none of its engines has any.\nits edits are kept; choose another: ringmaster retry \{id} --engine <ENGINE[/MODEL]>"
+      "\{head} ran out of quota\{engine(worker)}, and none of its engines has any.\nits edits are kept; choose another: ringmaster retry \{id} --engine <ENGINE[/MODEL]>\{on}"
     "exited" =>
-      "\{head} is gone: its pane or engine ended.\nits edits are kept; give its task to a new one: ringmaster retry \{id}"
+      "\{head} is gone: its pane or engine ended.\nits edits are kept; give its task to a new one: ringmaster retry \{id}\{on}"
     state => "\{head}: \{state}"
   }
 }
 
 ///|
-/// `worker 3 "api"`, and ` in shop` where [name_places] gave it one.
+/// `worker 3 "api"`, and its place.
 fn title(worker : Json) -> String {
-  let place = text(worker, "place")
-  let place = if place == "" { "" } else { " in \{place}" }
-  "worker \{text(worker, "worker")} \"\{text(worker, "name")}\"\{place}"
+  "worker \{text(worker, "worker")} \"\{text(worker, "name")}\"\{place_of(worker)}"
 }
 
 ///|

@@ -615,7 +615,7 @@ fn manual() -> @help.Help[Command] {
       #|
       #|- Decide what a worker asks yourself, and `tell` it. Leave for the person only what spends money, deletes what cannot be made again, or is seen outside this machine; the tasks that do not need it go on.
       #|- As each worker is done, with its work committed and nothing more for it, `ringmaster stop --worker` it, to free its pane.
-      #|- At the end, tell the person what `ringmaster log` answers: what was done, and what you decided; and `ringmaster stats --crew` what it took.
+      #|- At the end, tell the person what `ringmaster log --crew` answers, once for each crew: what was done, and what you decided; and `ringmaster stats --crew` what it took.
       #|
       #|It keeps its data in its own SQLite store (`--db`); opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction. A read answers the store's cursor, which `ringmaster changes --since` follows on from.
       #|
@@ -701,13 +701,14 @@ fn manual() -> @help.Help[Command] {
 }
 
 ///|
-/// Prints `answer` and exits with its code.
-fn finish(answer : @core.Answer) -> Unit {
+/// Prints `answer`, the commands in it ending with `on`, and exits with its
+/// code.
+fn finish(answer : @core.Answer, on? : String) -> Unit {
   let json = ToJson::to_json(answer)
   if @env.args().contains("--json") || answer is (Changes(..) | Exported(..)) {
     @output.answer(json)
   } else {
-    @output.markdown(@crew.say(json))
+    @output.markdown(@crew.say(json, on?))
   }
   exit(answer)
 }
@@ -756,7 +757,7 @@ async fn main {
     // Every other command: its `Request`, read as its help declares it.
     Run(command, args) => {
       guard request(manual, command, args) is Some(request) else { return }
-      finish(carry(request, args))
+      finish(carry(request, args), on=@service.store_option(store(args)))
     }
   }
 }
