@@ -84,8 +84,8 @@ fn list(json : Json, name : String) -> Array[Json]? {
 ///|
 /// Gives each worker `answer` shows, and each that one waits for, a `place`,
 /// when they are in more than one directory: the directory's name, or its whole
-/// path where two have one name. One waited for is `alike` when another of its
-/// name is in its directory.
+/// path where two have one name. One waited for is `told` by its id when
+/// another of its name is in its directory.
 fn name_places(answer : Json) -> Unit {
   let workers = [answer]
   for key in ["workers", "events", "working", "queued", "awaiting_review"] {
@@ -103,7 +103,7 @@ fn name_places(answer : Json) -> Unit {
         dir(other) == dir(need) &&
         text(other, "worker") != text(need, "worker")
       }) {
-      fields["alike"] = Json::boolean(true)
+      fields["told"] = Json::string("worker \{text(need, "worker")}, ")
     }
   }
   guard shown.any(worker => dir(worker) != dir(shown[0])) else { return }
@@ -113,15 +113,10 @@ fn name_places(answer : Json) -> Unit {
   let alike = shown.any(one => {
     shown.any(two => dir(one) != dir(two) && base(one) == base(two))
   })
+  let place = worker => if alike { dir(worker) } else { base(worker) }
   for worker in shown {
     if worker is Object(fields) {
-      fields["place"] = Json::string(
-        if alike {
-          dir(worker)
-        } else {
-          base(worker)
-        },
-      )
+      fields["place"] = Json::string(" in \{place(worker)}")
     }
   }
 }
@@ -228,23 +223,7 @@ fn line(worker : Json) -> String {
 ///|
 /// One that a worker waits for: `api in shop (working)`.
 fn needed(need : Json) -> String {
-  let id = if need is { "alike": True, .. } {
-    "worker \{text(need, "worker")}, "
-  } else {
-    ""
-  }
-  "\{text(need, "name")}\{place_of(need)} (\{id}\{text(need, "state")})"
-}
-
-///|
-/// ` in shop` where [name_places] gave the worker a place.
-fn place_of(worker : Json) -> String {
-  let place = text(worker, "place")
-  if place == "" {
-    ""
-  } else {
-    " in \{place}"
-  }
+  "\{text(need, "name")}\{text(need, "place")} (\{text(need, "told")}\{text(need, "state")})"
 }
 
 ///|
@@ -396,9 +375,9 @@ fn news(worker : Json, on : String) -> String {
 }
 
 ///|
-/// `worker 3 "api"`, and its place.
+/// `worker 3 "api"`, and ` in shop` where [name_places] gave it a place.
 fn title(worker : Json) -> String {
-  "worker \{text(worker, "worker")} \"\{text(worker, "name")}\"\{place_of(worker)}"
+  "worker \{text(worker, "worker")} \"\{text(worker, "name")}\"\{text(worker, "place")}"
 }
 
 ///|

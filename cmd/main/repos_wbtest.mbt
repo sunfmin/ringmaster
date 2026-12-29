@@ -174,8 +174,15 @@ async test "within a repository there is one directory: a worktree, clone, copy 
         )
       }
     }
+    @fs.mkdir(at("broken"))
+    @fs.write_text(at("broken/.git"), "no gitfile")
     for
       told in [
+        (
+          "broken",
+          "cannot be read by git: fatal: invalid gitfile format: \{at("broken/.git")}",
+          "mend that",
+        ),
         (
           "plain",
           "is outside git",
@@ -202,7 +209,7 @@ async test "within a repository there is one directory: a worktree, clone, copy 
     let plan = at("plan.txt")
     @fs.write_text(plan, chain)
     let before = env.ok(["db", "export"])
-    env.barred([
+    let (_, fix) = env.barred([
       "plan",
       "--crew",
       "more",
@@ -211,7 +218,7 @@ async test "within a repository there is one directory: a worktree, clone, copy 
       "--dir",
       at("tree"),
     ])
-    |> ignore
+    assert_true(fix.has_prefix("work in `\{app}` (`--dir '\{app}'`)"), msg=fix)
     env.barred(start_in(at("tree"), "more", "db")) |> ignore
     // Refused, nothing of it is written.
     assert_eq(env.ok(["db", "export"]), before)

@@ -433,7 +433,14 @@ async test "wait keeps a one-command RINGMASTER_DB in the stop command" {
       "STANDIN_DIR": env.standin,
     }
     let plain = "ringmaster stop --worker 1"
-    for expected in [plain, "\{plain} --db '\{db}'"] {
+    // Another store is named with no variable set, too.
+    for
+      one in [
+        (db, plain),
+        (env.db, "\{plain} --db '\{env.db}'"),
+        (db, "\{plain} --db '\{db}'"),
+      ] {
+      let (db, expected) = one
       let ran = @process.run(
         env.exe,
         ["wait", "--db", db, "--json"],
@@ -443,7 +450,9 @@ async test "wait keeps a one-command RINGMASTER_DB in the stop command" {
         stderr=Collect,
       )
       assert_eq(obj_str(parse_obj(ran.stdout_text()), "stop_command"), expected)
-      vars["RINGMASTER_DB"] = db
+      if db == env.db {
+        vars["RINGMASTER_DB"] = db
+      }
     }
   })
 }

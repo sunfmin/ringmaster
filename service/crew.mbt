@@ -215,11 +215,7 @@ fn Crew::find(self : Crew, name : String) -> Worker raise {
       fix="give the id of the one you mean, \{ids}, for the name",
     )
   }
-  let named = if open.is_empty() {
-    self.mine().filter(w => w.name == name)
-  } else {
-    open
-  }
+  let named = [..self.mine().filter(w => w.name == name), ..open]
   guard named.last() is Some(worker) else { raise self.no_worker(name) }
   worker
 }
