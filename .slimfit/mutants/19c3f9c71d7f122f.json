@@ -1,0 +1,7 @@
+{
+  "tree": "61435de27364939b547238f4d1a42563728d01c2+d1fba762150c532c",
+  "picker": "114",
+  "author": "113",
+  "none": "No mutant worth running: the diff only rewords step 1 of the manual's help text in cmd/main/main.mbt (no comparison, boolean, guard or return value changes), and the listing holds no candidates.",
+  "added_lines": 1
+}
