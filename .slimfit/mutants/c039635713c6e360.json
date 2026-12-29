@@ -1,0 +1,42 @@
+{
+  "tree": "f90b31f4d60cb13e64e5ec2d0ea8707aa223e16c+d1fba762150c532c",
+  "picker": "a48657ef9647a5309",
+  "author": "ac69591fdae78b0bb",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:664:32: replace true with false in Crew::plan [m-333507a3e5c0c36e]",
+        "why": "a refused plan would no longer offer --dir or a title",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "service/crew.mbt:365:36: replace || with && in store_option [m-23be26c843a80d91]",
+        "why": "with --db and no RINGMASTER_DB printed commands would lose --db and act on the default store",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:209:6: replace open is [_, _, ..] with false in Crew::find [m-926931ee19fcafd2]",
+        "why": "a name in doubt would mean the newest again",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crew/say.mbt:231:15: replace need is { \"alike\": True, .. } with false in needed [m-4807f6ac216b923c]",
+        "why": "two of one name in one directory would print the same",
+        "outcome": null,
+        "first_outcome": "killed",
+        "gone": true
+      },
+      {
+        "name": "service/crew.mbt:218:18: replace open.is_empty() with true in Crew::find [m-64309b077f02a21a]",
+        "why": "the ended worker would be taken for the active one",
+        "outcome": null,
+        "first_outcome": "killed",
+        "gone": true
+      }
+    ]
+  },
+  "added_lines": 321
+}
