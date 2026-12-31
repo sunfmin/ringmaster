@@ -134,7 +134,10 @@ fn waited(events : Array[Json], answer : Json, on : String) -> String {
   let working = list(answer, "working").unwrap_or([])
   parts.push(
     if working.is_empty() {
-      "none is working now"
+      (
+        #|none is working now
+        #|Is anything ready to hand out? Start it now, before you do anything yourself. A small fix may be yours if it takes one try; if it needs a second, `ringmaster tell` a worker. Run the full gate after the review, not before.
+      )
     } else {
       "still working: " + working.map(title).join(", ")
     },

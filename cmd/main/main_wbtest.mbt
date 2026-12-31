@@ -105,6 +105,18 @@ async test "a command given an argument it does not take is refused: its own --h
 }
 
 ///|
+test "the manual starts all tasks at once, and lets a director fix only while none waits" {
+  let index = manual().index()
+  for
+    said in [
+      "When tasks meet in the code, write the interface they share into each task (`mattpocock-cli help codebase-design`) and start them all at once. Only when it is not decided yet does one worker make it first, the others `--after` it.",
+      "You may do a small fix yourself when it takes one try and no task that is ready waits for you.",
+    ] {
+    assert_true(index.contains(said))
+  }
+}
+
+///|
 test "the manual is whole" {
   @help.check(manual())
 }

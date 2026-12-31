@@ -276,6 +276,7 @@ test "news of a worker that cannot go on says the command to run next" {
       #|agy: cannot start, not on PATH (quota not known)
       #|
       #|none is working now
+      #|Is anything ready to hand out? Start it now, before you do anything yourself. A small fix may be yours if it takes one try; if it needs a second, `ringmaster tell` a worker. Run the full gate after the review, not before.
       #|
       #|queued:
       #|worker 5 "next": queued, can start
@@ -302,7 +303,10 @@ test "show tells the task, the last report and the screen; the short answers are
     ({ "stopped": [] }, "nothing to stop"),
     ({ "workers": [] }, "no tasks"),
     ({ "compared": [] }, "no run has ended yet"),
-    ({ "events": [] }, "no news\n\nnone is working now"),
+    (
+      { "events": [] },
+      "no news\n\nnone is working now\nIs anything ready to hand out? Start it now, before you do anything yourself. A small fix may be yours if it takes one try; if it needs a second, `ringmaster tell` a worker. Run the full gate after the review, not before.",
+    ),
     ({ "findings": [] }, "ready: Rex, stablehand and the engines are there"),
     (
       { "findings": [{ "finding": "no rex", "fix": "install it" }] },
