@@ -720,6 +720,67 @@ async test "wait answers a trust dialog by keys" {
 }
 
 ///|
+async test "kimi is typed its task once it takes text, before what its director tells it" {
+  with_crew(env => {
+    env.set_picks("kimi kimi-1\n")
+    // It asks a person something as the two commands look at it.
+    let env = env.while_opening(
+      "printf blocked >\"$STANDIN_DIR/block:1.status\"",
+    )
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        env.ok([
+          "start", "--crew", "login page", "--name", "api", "--task", "Work", "--engine",
+          "kimi/k3",
+        ])
+        |> ignore
+      })
+      while !(env.ok(["list"]).get("workers")
+            is Some(Array([{ "state": "working", .. }]))) {
+        @async.sleep(50)
+      }
+      group.spawn_bg(() => {
+        env.ok(["tell", "api", "--text", "Use JSON."]) |> ignore
+      })
+      @async.sleep(500)
+      assert_eq(env.sent("block:1"), "")
+      env.set_status("block:1", "idle")
+    })
+    let calls = env.calls()
+    assert_true(
+      calls.contains(
+        "stablehand run --account kimi-1 -- kimi --auto --model k3\n",
+      ),
+      msg=calls,
+    )
+    let sent = env.sent("block:1")
+    assert_true(sent.has_prefix("\u{1b}[200~ringmaster run 1-"), msg=sent)
+    assert_eq(sent.split("ringmaster run ").count(), 2, msg=sent)
+    assert_true(
+      sent.find("TASK").unwrap() < sent.find("Use JSON.").unwrap(),
+      msg=sent,
+    )
+    // Its record is found by the prompt, and its subagent's beside it.
+    guard sent.find("ringmaster run ") is Some(at) &&
+      sent.find(": you are") is Some(end) else {
+      fail(sent)
+    }
+    let agents = "\{env.standin}/.kimi-code/sessions/wd_x/session_1/agents"
+    let used =
+      #|{"type":"usage.record","model":"k3","usage":{"inputOther":20,"output":7,"inputCacheRead":100,"inputCacheCreation":0}}
+    for agent, prompt in { "main": sent[at:end].to_owned(), "agent-0": "Look" } {
+      @fs.mkdir("\{agents}/\{agent}", recursive=true)
+      @fs.write_text(
+        "\{agents}/\{agent}/wire.jsonl",
+        "{\"text\":\"\{prompt}: you are\"}\n\{used}\n",
+      )
+    }
+    let stats = env.words(["stats", "--crew", "login page"])
+    assert_true(stats.contains("54 new tokens, 200 cached"), msg=stats)
+  })
+}
+
+///|
 async test "wait nudges a pane that is idle with no report, then says silent" {
   with_crew(env => {
     let (code, _, err) = env.run([
@@ -1071,7 +1132,9 @@ async test "engines answers what has quota, by the groups an engine keeps it in"
         #|{"accounts":[{"engine":"agy","name":"agy-1","off":false,"windows":[{"name":"g","group":"Gemini","models":["g-high"],"used_percent":2.5,"resets_in":"3h"},{"name":"c","group":"Claude","models":["o-high"],"used_percent":100,"resets_in":"4h"}]},{"engine":"codex","name":"off-1","off":true,"windows":[{"name":"p","group":null,"models":[],"used_percent":1,"resets_in":"1h"}]}]}
       ),
     )
-    env.set_picks("agy agy-1\ncodex codex-1\nclaude-code claude-1\n")
+    env.set_picks(
+      "agy agy-1\ncodex codex-1\nclaude-code claude-1\nkimi kimi-1\n",
+    )
     env.set_limited("codex-1\nclaude-1\n")
     let (code, out, err) = env.run(["engines"])
     assert_eq((code, err), (0, ""), msg=out)
@@ -1082,6 +1145,7 @@ async test "engines answers what has quota, by the groups an engine keeps it in"
       }),
       [
         "codex  false 0", "agy Gemini true 1", "agy Claude true 1", "claude  false 0",
+        "kimi  true 0",
       ],
     )
     // Each group is asked for by a model of its own.

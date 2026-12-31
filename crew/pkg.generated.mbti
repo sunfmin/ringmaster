@@ -55,9 +55,10 @@ pub(all) enum Engine {
   Codex
   Agy
   Claude
+  Kimi
 }
 pub fn Engine::account_kind(Self) -> String
-pub fn Engine::argv(Self, model~ : String?, prompt~ : String) -> Array[String]
+pub fn Engine::argv(Self, model~ : String?, prompt~ : String) -> (Array[String], String?)
 pub fn Engine::name(Self) -> String
 pub fn Engine::parse(String) -> Self?
 pub fn Engine::usage(Self, String) -> Usage?

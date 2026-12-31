@@ -10,7 +10,7 @@ repository = "https://github.com/sunfmin/ringmaster"
 
 preferred_target = "native"
 
-description = "Directs Codex, agy and Claude Code workers side by side in Rex panes"
+description = "Directs Codex, agy, Claude Code and Kimi Code workers side by side in Rex panes"
 
 import {
   "moonbitstack/moonsqlite@0.4.3",

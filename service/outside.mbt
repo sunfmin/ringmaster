@@ -317,7 +317,7 @@ fn Crew::no_quota(self : Crew, passed : Array[String]) -> Error {
 ///|
 /// Every engine, in the order tried when none is named and there is no
 /// stablehand.
-let every : Array[@crew.Engine] = [Codex, Agy, Claude]
+let every : Array[@crew.Engine] = [Codex, Agy, Claude, Kimi]
 
 ///|
 /// The first of the choices that can start, with no stablehand to ask.
@@ -556,7 +556,8 @@ async fn doctor() -> Array[@core.Finding] {
       fix: "nothing, if one account an engine is enough; else brew install sunfmin/tap/stablehand",
     })
   }
-  for program in ["codex", "agy", "claude"] {
+  for engine in every {
+    let program = engine.name()
     if run(program, ["--version"]) is None {
       findings.push({
         finding: "`\{program}` is not on PATH",

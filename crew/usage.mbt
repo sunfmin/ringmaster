@@ -21,6 +21,7 @@ pub fn Engine::usage(self : Engine, record : String) -> Usage? {
     Codex => "token_count"
     Agy => "\"output_tokens\""
     Claude => "\"usage\""
+    Kimi => "\"inputOther\""
   }
   let mut model = None
   let mut effort = None
@@ -90,6 +91,23 @@ pub fn Engine::usage(self : Engine, record : String) -> Usage? {
           count(usage, "output_tokens"),
         )
       }
+      (Kimi, { "type": "usage.record", "usage": usage, .. }) => {
+        if model is None {
+          model = named(json, "model")
+        }
+        calls += 1
+        used[calls.to_string()] = (
+          count(usage, "inputOther"),
+          count(usage, "inputCacheRead"),
+          count(usage, "inputCacheCreation"),
+          count(usage, "output"),
+        )
+      }
+      // It repeats the usage of one request, and alone says the effort.
+      (Kimi, { "event": event, .. }) =>
+        if effort is None {
+          effort = named(event, "thinkingEffort")
+        }
       _ => ()
     }
   }

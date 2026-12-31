@@ -4,38 +4,69 @@ test "Engine::parse, name, and account_kind" {
   assert_eq(@crew.Engine::parse("agy"), Some(Agy))
   assert_eq(@crew.Engine::parse("claude"), Some(Claude))
   assert_eq(@crew.Engine::parse("claude-code"), Some(Claude))
+  assert_eq(@crew.Engine::parse("kimi"), Some(Kimi))
   assert_eq(@crew.Engine::parse("other"), None)
   assert_eq(@crew.Engine::parse(""), None)
 
   assert_eq(@crew.Engine::Codex.name(), "codex")
   assert_eq(@crew.Engine::Agy.name(), "agy")
   assert_eq(@crew.Engine::Claude.name(), "claude")
+  assert_eq(@crew.Engine::Kimi.name(), "kimi")
 
   assert_eq(@crew.Engine::Codex.account_kind(), "codex")
   assert_eq(@crew.Engine::Agy.account_kind(), "agy")
   assert_eq(@crew.Engine::Claude.account_kind(), "claude-code")
+  assert_eq(@crew.Engine::Kimi.account_kind(), "kimi")
 }
 
 ///|
 test "Engine::argv builds interactive commands with and without model" {
-  assert_eq(@crew.Engine::Codex.argv(model=None, prompt="fix bug"), [
-    "codex", "--dangerously-bypass-approvals-and-sandbox", "fix bug",
-  ])
-  assert_eq(@crew.Engine::Codex.argv(model=Some("o3"), prompt="fix bug"), [
-    "codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "o3", "fix bug",
-  ])
-  assert_eq(@crew.Engine::Agy.argv(model=None, prompt="fix bug"), [
-    "agy", "--dangerously-skip-permissions", "-i", "fix bug",
-  ])
-  assert_eq(@crew.Engine::Agy.argv(model=Some("gemini-3"), prompt="fix bug"), [
-    "agy", "--dangerously-skip-permissions", "--model", "gemini-3", "-i", "fix bug",
-  ])
-  assert_eq(@crew.Engine::Claude.argv(model=None, prompt="fix bug"), [
-    "claude", "--dangerously-skip-permissions", "fix bug",
-  ])
-  assert_eq(@crew.Engine::Claude.argv(model=Some("opus"), prompt="fix bug"), [
-    "claude", "--dangerously-skip-permissions", "--model", "opus", "fix bug",
-  ])
+  assert_eq(
+    @crew.Engine::Codex.argv(model=None, prompt="fix bug"),
+    (["codex", "--dangerously-bypass-approvals-and-sandbox", "fix bug"], None),
+  )
+  assert_eq(
+    @crew.Engine::Codex.argv(model=Some("o3"), prompt="fix bug"),
+    (
+      [
+        "codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "o3", "fix bug",
+      ],
+      None,
+    ),
+  )
+  assert_eq(
+    @crew.Engine::Agy.argv(model=None, prompt="fix bug"),
+    (["agy", "--dangerously-skip-permissions", "-i", "fix bug"], None),
+  )
+  assert_eq(
+    @crew.Engine::Agy.argv(model=Some("gemini-3"), prompt="fix bug"),
+    (
+      [
+        "agy", "--dangerously-skip-permissions", "--model", "gemini-3", "-i", "fix bug",
+      ],
+      None,
+    ),
+  )
+  assert_eq(
+    @crew.Engine::Claude.argv(model=None, prompt="fix bug"),
+    (["claude", "--dangerously-skip-permissions", "fix bug"], None),
+  )
+  assert_eq(
+    @crew.Engine::Claude.argv(model=Some("opus"), prompt="fix bug"),
+    (
+      ["claude", "--dangerously-skip-permissions", "--model", "opus", "fix bug"],
+      None,
+    ),
+  )
+  // kimi takes no prompt on its command line but one it answers and ends.
+  assert_eq(
+    @crew.Engine::Kimi.argv(model=None, prompt="fix bug"),
+    (["kimi", "--auto"], Some("fix bug")),
+  )
+  assert_eq(
+    @crew.Engine::Kimi.argv(model=Some("fake/m"), prompt="fix bug"),
+    (["kimi", "--auto", "--model", "fake/m"], Some("fix bug")),
+  )
 }
 
 ///|
@@ -130,6 +161,52 @@ test "dialog detects claude trust screen with No selected by default" {
 }
 
 ///|
+test "dialog detects kimi trust screen in either of its languages" {
+  let screen =
+    #|  Trust this project?
+    #|  ↑↓ navigate · Enter select · Esc exit
+    #|
+    #|  /private/tmp/x
+    #|
+    #|  Tool approvals follow your permission settings.
+    #|
+    #|   ❯ Trust and continue
+    #|     Exit
+  assert_eq(@crew.dialog(screen), Some({ name: "trust", keys: ["enter"], }))
+  let chinese =
+    #|  信任这个工作区？
+    #|
+    #|     信任并继续
+    #|   ❯ 退出
+  assert_eq(
+    @crew.dialog(chinese),
+    Some({ name: "trust", keys: ["up", "enter"], }),
+  )
+}
+
+///|
+test "dialog keeps the whole session when kimi's cache expired" {
+  let screen =
+    #|  This session has been idle for 2h and is ~120k tokens.
+    #|  Cache expired — the next message re-sends the entire history at full price.
+    #|
+    #|  ❯ Compact and continue   one-time compact cost · cheapest way to keep this topic
+    #|    Start a new session    zero context cost · best for a new task
+    #|    Continue as-is         full history kept · highest cost per turn
+    #|    Don't ask me again
+  assert_eq(
+    @crew.dialog(screen),
+    Some({ name: "cache", keys: ["down", "down", "enter"], }),
+  )
+  // One answered before may still be on the screen above it.
+  let answered = "Trust this project?\n❯ Trust and continue\n  Exit\n"
+  assert_eq(
+    @crew.dialog(answered + screen).map(dialog => dialog.name),
+    Some("cache"),
+  )
+}
+
+///|
 test "dialog detects codex model dialog counting options not lines" {
   let screen =
     #|  Approaching rate limits
@@ -183,7 +260,9 @@ test "limited matches quota exhaustion phrases and ignores warnings or old lines
     "You have hit your usage limit. Try again in 2 hours.", "Error: Usage Limit Reached",
     "You've hit your limit for this plan", "You hit your session limit, please wait",
     "Sorry, you hit your weekly limit.", "API Error: QUOTA EXCEEDED", "Account quota reached",
-    "grpc: RESOURCE_EXHAUSTED", "Billing: Out of Credits",
+    "grpc: RESOURCE_EXHAUSTED", "Billing: Out of Credits", "Error: [provider.api_error] You've reached your usage limit for this billing\n cycle.",
+    "You have reached your weekly usage limit", "You exceeded your current quota, please check your plan and billing details",
+    "Your account org-1 is suspended due to insufficient balance",
   ]
   for s in positives {
     assert_true(@crew.limited(s))
@@ -191,7 +270,7 @@ test "limited matches quota exhaustion phrases and ignores warnings or old lines
 
   let negatives = [
     "", "less than 5% of your weekly limit left", "Approaching rate limits\nSwitch to gpt-6-luna?",
-    "weekly limit: only 5% left", "All tests passed",
+    "weekly limit: only 5% left", "All tests passed", "You've reached the end of the file. The docs name the usage limit",
   ]
   for s in negatives {
     assert_false(@crew.limited(s))

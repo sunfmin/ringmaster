@@ -59,6 +59,26 @@ test "each engine's record is read to the same counts" {
       output: 5,
     }),
   )
+  // kimi tells each request twice; only the end of a step says its effort.
+  assert_eq(
+    @crew.Engine::Kimi.usage(
+      (
+        #|{"type":"usage.record","agentId":"main","model":"fake/m","usage":{"inputOther":20,"output":7,"inputCacheRead":100,"inputCacheCreation":0},"usageScope":"turn"}
+        #|{"type":"context.append_loop_event","event":{"type":"step.end","usage":{"inputOther":20,"output":7,"inputCacheRead":100,"inputCacheCreation":0},"model":"m-1","thinkingEffort":"high"}}
+        #|{"type":"usage.record","agentId":"main","model":"fake/small","usage":{"inputOther":5,"output":3,"inputCacheRead":120,"inputCacheCreation":4},"usageScope":"turn"}
+        #|{"type":"context.append_loop_event","event":{"type":"step.end","usage":{"inputOther":5,"output":3,"inputCacheRead":120,"inputCacheCreation":4},"model":"m-0"}}
+      ),
+    ),
+    Some({
+      model: Some("fake/m"),
+      effort: Some("high"),
+      calls: 2,
+      input: 25,
+      cached: 220,
+      written: 4,
+      output: 10,
+    }),
+  )
   assert_eq(@crew.Engine::Codex.usage("not json\n{}"), None)
 }
 

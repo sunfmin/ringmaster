@@ -1,0 +1,46 @@
+{
+  "tree": "c92117fdc6cd63554af9f5688bd69a442c08c57b+77d19c163192a257",
+  "picker": "a67af1209e034a4bf",
+  "author": "kimi-engine-author",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "crew/crew.mbt:332:70: replace >= with < in dialog [m-8b1be2cafd316dcf]",
+        "why": "every dialog test shows one dialog, so nothing checks that the lowest of two wins",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crew/usage.mbt:95:12: replace model is None with true in Engine::usage [m-a49a671ae2d0e031]",
+        "why": "both records name one model, so last instead of first gives the same",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crew/usage.mbt:108:12: replace effort is None with true in Engine::usage [m-cf6798a0077c5549]",
+        "why": "nothing notices a later event without an effort wiping it",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:920:12: replace self.set( id, \"pressed_at = ?\", [Int64(now())], when=\"prompt IS NOT NULL AND pressed_at < \\{now() - REDRAW}\", ) with true in Crew::tend [m-96a39f8ccc08f9ce]",
+        "why": "the claim is all that stops two commands typing the prompt twice",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/runs.mbt:98:6: replace beside is Some(dir) && @fs.exists(dir) with false in Crew::measured [m-ebcd6413cf320d80]",
+        "why": "leaving out what subagents used would go unseen",
+        "outcome": "unviable",
+        "first_outcome": "unviable"
+      },
+      {
+        "name": "service/runs.mbt:100:10: replace path == session with false in Crew::measured [m-219cc459520978a9]",
+        "why": "the session itself would be counted twice",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 106
+}

@@ -89,4 +89,6 @@ pub let migrations : Array[String] = [
     #|) WHERE state = 'done';
   ),
   "ALTER TABLE workers ADD COLUMN roles TEXT NOT NULL DEFAULT ''",
+  // The prompt still to be typed in the worker's pane, once its engine is up.
+  "ALTER TABLE workers ADD COLUMN prompt TEXT",
 ]

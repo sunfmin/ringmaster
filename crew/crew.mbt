@@ -5,15 +5,17 @@ pub(all) enum Engine {
   Codex
   Agy
   Claude
+  Kimi
 }
 
 ///|
-/// Parses an engine name (`"codex"`, `"agy"`, `"claude"`, or `"claude-code"`).
+/// Parses an engine name (`"codex"`, `"agy"`, `"claude"` or `"claude-code"`, `"kimi"`).
 pub fn Engine::parse(name : String) -> Engine? {
   match name {
     "codex" => Some(Codex)
     "agy" => Some(Agy)
     "claude" | "claude-code" => Some(Claude)
+    "kimi" => Some(Kimi)
     _ => None
   }
 }
@@ -25,6 +27,7 @@ pub fn Engine::name(self : Engine) -> String {
     Codex => "codex"
     Agy => "agy"
     Claude => "claude"
+    Kimi => "kimi"
   }
 }
 
@@ -35,48 +38,40 @@ pub fn Engine::account_kind(self : Engine) -> String {
     Codex => "codex"
     Agy => "agy"
     Claude => "claude-code"
+    Kimi => "kimi"
   }
 }
 
 ///|
-/// Interactive command-line arguments with `prompt` as the last argument.
+/// The interactive command line that starts on `prompt`, and the prompt again
+/// when it is still to be typed: kimi's `--prompt` answers once and ends, so
+/// it starts with none.
 pub fn Engine::argv(
   self : Engine,
   model~ : String?,
   prompt~ : String,
-) -> Array[String] {
-  let args : Array[String] = []
-  match self {
-    Codex => {
-      args.push("codex")
-      args.push("--dangerously-bypass-approvals-and-sandbox")
-      if model is Some(m) && !m.is_empty() {
-        args.push("-m")
-        args.push(m)
-      }
-      args.push(prompt)
-    }
-    Agy => {
-      args.push("agy")
-      args.push("--dangerously-skip-permissions")
-      if model is Some(m) && !m.is_empty() {
-        args.push("--model")
-        args.push(m)
-      }
-      args.push("-i")
-      args.push(prompt)
-    }
-    Claude => {
-      args.push("claude")
-      args.push("--dangerously-skip-permissions")
-      if model is Some(m) && !m.is_empty() {
-        args.push("--model")
-        args.push(m)
-      }
-      args.push(prompt)
-    }
+) -> (Array[String], String?) {
+  let (command, flag, last) = match self {
+    Codex =>
+      (["codex", "--dangerously-bypass-approvals-and-sandbox"], "-m", [prompt])
+    Agy =>
+      (["agy", "--dangerously-skip-permissions"], "--model", ["-i", prompt])
+    Claude =>
+      (["claude", "--dangerously-skip-permissions"], "--model", [prompt])
+    Kimi => (["kimi", "--auto"], "--model", [])
   }
-  args
+  let model = match model {
+    None | Some("") => []
+    Some(model) => [flag, model]
+  }
+  (
+    [..command, ..model, ..last],
+    if last.is_empty() {
+      Some(prompt)
+    } else {
+      None
+    },
+  )
 }
 
 ///|
@@ -305,11 +300,14 @@ pub fn dialog(screen : String) -> Dialog? {
     "trust",
     line => {
       line.contains("Do you trust the contents of this project?") ||
-      line.contains("Trust this folder?")
+      line.contains("Trust this folder?") ||
+      line.contains("Trust this project?") ||
+      line.contains("信任这个工作区？")
     },
     line => {
       line.contains("Yes, I trust this folder") ||
-      line.contains("Trust and continue")
+      line.contains("Trust and continue") ||
+      line.contains("信任并继续")
     },
   )
   let model = find_dialog(
@@ -321,17 +319,21 @@ pub fn dialog(screen : String) -> Dialog? {
       !line.to_lower().contains("never show again")
     },
   )
-  match (trust, model) {
-    (Some((ti, td)), Some((mi, md))) =>
-      if mi > ti {
-        Some(md)
-      } else {
-        Some(td)
-      }
-    (Some((_, td)), None) => Some(td)
-    (None, Some((_, md))) => Some(md)
-    (None, None) => None
+  // kimi asks before it takes text after a rest. A worker keeps its context.
+  let cache = find_dialog(
+    lines,
+    "cache",
+    line => line.contains("Cache expired") || line.contains("缓存已过期"),
+    line => line.contains("Continue as-is") || line.contains("直接继续"),
+  )
+  // The lowest on the screen is the one that is up.
+  let mut last : (Int32, Dialog)? = None
+  for found in [trust, model, cache] {
+    if found is Some((at, _)) && !(last is Some((below, _)) && below >= at) {
+      last = found
+    }
   }
+  last.map(found => found.1)
 }
 
 ///|
@@ -358,14 +360,17 @@ pub fn limited(screen : String) -> Bool {
   let needles = [
     "hit your usage limit", "usage limit reached", "you've hit your limit", "hit your session limit",
     "hit your weekly limit", "quota exceeded", "quota reached", "resource_exhausted",
-    "out of credits",
+    "out of credits", "exceeded your current quota", "suspended due to insufficient balance",
   ]
   for needle in needles {
     if text.contains(needle) {
       return true
     }
   }
-  false
+  // kimi names the plan or the window between the two.
+  text.find("ve reached ") is Some(at) &&
+  text[at:].find("usage limit") is Some(words) &&
+  words < 40
 }
 
 ///|

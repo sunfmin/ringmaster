@@ -89,11 +89,17 @@ async fn Crew::measured(self : Crew, id : Int64) -> Unit {
   guard session is Some(session) else { return }
   let record = StringBuilder()
   record.write_string(@fs.read_text(session))
-  // Claude Code keeps what its subagents used in files of their own.
-  if engine is Claude &&
-    session.strip_suffix(".jsonl") is Some(dir) &&
-    @fs.exists(dir) {
+  // These keep what their subagents used in files of their own.
+  let beside = match engine {
+    Claude => session.strip_suffix(".jsonl")
+    Kimi => session.strip_suffix("/main/wire.jsonl")
+    Codex | Agy => None
+  }
+  if beside is Some(dir) && @fs.exists(dir) {
     for path in found([dir.to_owned(), "-name", "*.jsonl"]) {
+      if path == session {
+        continue
+      }
       record.write_string("\n")
       record.write_string(@fs.read_text(path))
     }
@@ -149,6 +155,7 @@ async fn session_of(
         home.unwrap_or(user) + "/.gemini/antigravity-cli/brain",
         "transcript.jsonl",
       )
+    Kimi => (home.unwrap_or("\{user}/.kimi-code") + "/sessions", "wire.jsonl")
   }
   let minutes = (now() - started_at) / 60000L + 2L
   let holds = []

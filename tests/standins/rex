@@ -77,13 +77,15 @@ sub detect_app {
     return 'codex'  if $a eq 'codex';
     return 'agy'    if $a eq 'agy';
     return 'claude' if $a eq 'claude' || $a eq 'claude-code';
+    return 'kimi'   if $a eq 'kimi';
   }
   return 'codex';
 }
 
 sub init_block {
   my ($block, $app) = @_;
-  write_file_str("$dir/$block.status", "working\n");
+  # kimi starts with no prompt, and waits for one.
+  write_file_str("$dir/$block.status", $app eq 'kimi' ? "idle\n" : "working\n");
   write_file_str("$dir/$block.screen", "");
   write_file_str("$dir/$block.size",   "120 40\n");
   write_file_str("$dir/$block.app",    "$app\n");
@@ -426,11 +428,16 @@ if ($cmd eq 'send-key') {
       push @keys, $a;
     }
   }
+  # kimi takes a moment to say it is at work.
+  select(undef, undef, undef, 0.5) if (read_file_str("$dir/$block.app") // '') eq "kimi\n";
   my $ok = with_lock(sub {
     log_call();
     return 0 unless block_exists($block);
     for my $k (@keys) {
       append_file_str("$dir/$block.keys", "$k\n");
+      if ($k eq 'enter' && -s "$dir/$block.sent" && read_file_str("$dir/$block.app") eq "kimi\n") {
+        write_file_str("$dir/$block.status", "working\n");
+      }
     }
     return 1;
   });

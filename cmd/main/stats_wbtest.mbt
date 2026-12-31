@@ -148,7 +148,7 @@ async test "an engine stablehand keeps no account of runs on its own login, one 
       obj_arr(parse_obj(out), "engines").map(row => {
         obj_bool(as_obj(row), "can_start")
       }),
-      [true, false, true],
+      [true, false, true, false],
       msg=out,
     )
     let (code, out, _) = start("agy")
@@ -191,7 +191,7 @@ async test "without stablehand the crew runs on the engines' own logins, and pas
       obj_arr(parse_obj(out), "engines").map(row => {
         obj_bool(as_obj(row), "can_start")
       }),
-      [false, false, true],
+      [false, false, true, false],
     )
     // The limit is a run of its own, not lost in the one that went on.
     let (_, out, _) = env.run(["stats", "--crew", "login page"])

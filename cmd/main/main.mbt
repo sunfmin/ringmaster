@@ -112,7 +112,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           several(
             "engine",
-            help="What to run it on: `codex`, `agy` or `claude`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. When not given, stablehand picks, or without it the first installed of codex, agy and claude.",
+            help="What to run it on: `codex`, `agy`, `claude` or `kimi`, with a model by the engine's own name for it if you like (`agy/gemini-4-neon-high`, `claude/opus`). Repeat it in order of preference: the first with quota is used, and at a limit the next. When not given, stablehand picks, or without it the first installed of codex, agy, claude and kimi.",
             value_name="ENGINE[/MODEL]",
           ),
           several(
@@ -602,7 +602,7 @@ fn manual() -> @help.Help[Command] {
   @help.Help::new(
     @core.binary,
     text=(
-      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy and Claude Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. You can direct a crew in each of several repositories at once.
+      #|Directs a crew: you, an AI agent, hand tasks to Codex, agy, Claude Code and Kimi Code workers that run side by side in Rex panes and edit one directory at once. It is made to be fast: no worktrees, no merges, and no test run twice. You can direct a crew in each of several repositories at once.
       #|
       #|1. Split the work into tasks that can each be finished on its own, whatever files they share, choose what each runs on (`ringmaster engines`), and `ringmaster start` one worker each, all at once. When tasks meet in the code, settle the seam first (`mattpocock-cli help codebase-design`): write the interface they share into each task, or have one worker make it and the others come `--after` it. Give a task that changes code its coder role (`--role`).
       #|2. Direct: answer, review, and keep one `ringmaster wait` running for all your crews, in the background if you can: it answers when a worker is done, asks or is stuck. Take a share of the work yourself only if your role lets you.

@@ -141,7 +141,7 @@ fn planned(
             Some(choice) => engines.push(choice)
             None =>
               faults.push(
-                "`\{name}`: no engine `\{item}`; there are codex, agy and claude, each with a /model if you like",
+                "`\{name}`: no engine `\{item}`; there are codex, agy, claude and kimi, each with a /model if you like",
               )
           }
         }

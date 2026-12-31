@@ -30,11 +30,12 @@ priv struct Worker {
   wish : Array[@crew.Choice]
   kind : String
   roles : Array[String]
+  prompt : String?
 }
 
 ///|
 /// The columns `worker_of` reads, in its order.
-let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind, reported_at, roles"
+let columns : String = "id, name, engine, model, account, dir, block, files, task, state, result, nudged, idle_since, started_at, crew, presses, wish, kind, reported_at, roles, prompt"
 
 ///|
 fn worker_of(row : @moondb.Row) -> Worker raise {
@@ -45,6 +46,7 @@ fn worker_of(row : @moondb.Row) -> Worker raise {
     crew: row.text(14),
     presses: row.int(15),
     kind: row.text(17),
+    prompt: maybe(20),
     roles: row
     .text(19)
     .split(",")
@@ -306,7 +308,7 @@ async fn Crew::launch(
 ) -> String? {
   let (_, key) = self.open_run(worker, picked)
   let prompt = "\{@crew.opening(key)} \{prompt}"
-  let argv = picked.engine.argv(model=picked.model, prompt~)
+  let (argv, untyped) = picked.engine.argv(model=picked.model, prompt~)
   let argv = match picked.account {
     Some(account) => ["stablehand", "run", "--account", account, "--", ..argv]
     None => argv
@@ -332,12 +334,13 @@ async fn Crew::launch(
   let kept = self.set(
     worker.id,
     "state = CASE WHEN state = 'starting' THEN 'working' ELSE state END, told = CASE WHEN state = 'starting' THEN 0 ELSE told END, " +
-    "block = ?, engine = ?, model = ?, account = ?, nudged = 0, idle_since = NULL, presses = 0, started_at = ?",
+    "block = ?, engine = ?, model = ?, account = ?, nudged = 0, idle_since = NULL, presses = 0, prompt = ?, started_at = ?",
     [
       Text(block),
       Text(picked.engine.name()),
       nullable(picked.model),
       nullable(picked.account),
+      nullable(untyped),
       Int64(now()),
     ],
     when="state = 'starting' OR (block = ? AND state IN ('done', 'asking', 'working'))",
@@ -477,7 +480,7 @@ fn choices(engines : Array[String]) -> Array[@crew.Choice] raise {
       raise Refuse(
         Usage,
         message="no engine `\{text}`",
-        fix="give `codex`, `agy` or `claude`, with a model if you like: `claude/opus`",
+        fix="give `codex`, `agy`, `claude` or `kimi`, with a model if you like: `claude/opus`",
       )
     }
     choice
@@ -909,6 +912,24 @@ async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
         self.answer(worker, dialog)
         return
       }
+      if worker.prompt is Some(prompt) &&
+        said is Some(state) &&
+        state != "blocked" {
+        // Of several commands that see it ready, one types. The prompt is kept
+        // until it is typed, so none tells the worker more before it.
+        if self.set(
+            id,
+            "pressed_at = ?",
+            [Int64(now())],
+            when="prompt IS NOT NULL AND pressed_at < \{now() - REDRAW}",
+          ) {
+          paste(worker.block, prompt)
+          self.set(id, "prompt = NULL, idle_since = NULL", []) |> ignore
+          self.set(id, "state = 'working'", [], when="state = 'blocked'")
+          |> ignore
+        }
+        return
+      }
       if worker.state == "blocked" {
         return
       }
@@ -1244,9 +1265,9 @@ fn Crew::steps(
 }
 
 ///|
-/// The worker `id` once its pane takes text: it has one, and it shows no
-/// dialog, which would take the text for its answer. Those known are
-/// answered; 30 s at most.
+/// The worker `id` once its pane takes text: it has one, it was typed its
+/// prompt, and it shows no dialog, which would take the text for its answer.
+/// Those known are answered; 30 s at most.
 async fn Crew::listening(self : Crew, id : Int64) -> Worker {
   let until = now() + 30000L
   for ;; {
@@ -1257,7 +1278,8 @@ async fn Crew::listening(self : Crew, id : Int64) -> Worker {
     }
     if worker.state != "starting" {
       match @crew.dialog(screen(worker.block)) {
-        None => return worker
+        None if worker.prompt is None => return worker
+        None => self.tend(worker)
         Some(dialog) => self.answer(worker, dialog)
       }
     }
