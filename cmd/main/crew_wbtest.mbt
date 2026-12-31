@@ -322,6 +322,34 @@ async test "a report survives closing its pane in Rex, and a Rex outage leaves i
 }
 
 ///|
+async test "a worker is exited only when Rex says so: not from its own pane, nor in an outage, and one found alive works again" {
+  with_crew(env => {
+    env.planned("=== api\n\nBuild.\n\n=== db\n\nMigrate.") |> ignore
+    let (code, out, err) = env.run(["show", "1"], rex_block="block:1")
+    assert_eq((code, err), (0, ""), msg=out)
+    assert_eq(obj_str(parse_obj(out), "state"), "working")
+    @fs.write_text("\{env.standin}/rex.fail", "temporarily unavailable")
+    assert_eq(states(env.ok(["list"]), "workers"), ["api:working", "db:working"])
+    @fs.remove("\{env.standin}/rex.fail")
+
+    let ended = "\{env.standin}/block:1.process"
+    @fs.write_text(ended, "{\"last_exit\":{\"exit_code\":1}}")
+    @fs.remove("\{env.standin}/block:2.status")
+    let gone = ["api:exited", "db:exited"]
+    assert_eq(states(env.ok(["list"]), "workers"), gone)
+    // An outage, or its own look, says as little of one that is exited.
+    @fs.remove(ended)
+    @fs.write_text("\{env.standin}/rex.fail", "temporarily unavailable")
+    assert_eq(states(env.ok(["list"]), "workers"), gone)
+    @fs.remove("\{env.standin}/rex.fail")
+    let back = ["api:working", "db:exited"]
+    assert_eq(states(env.ok(["list"]), "workers"), back)
+    env.ok(["tell", "api", "--text", "Go on."]) |> ignore
+    assert_true(env.sent("block:1").contains("Go on."))
+  })
+}
+
+///|
 async test "an open report with no run end says nothing about its age" {
   with_crew(env => {
     let store = @db.open(env.db, migrations=@core.migrations[:6].to_owned())

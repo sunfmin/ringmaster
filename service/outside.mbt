@@ -202,7 +202,27 @@ async fn missing(block : String) -> Bool {
 }
 
 ///|
-/// What `block`'s method `name` answers; `None` when the pane is gone.
+/// Whether `block` is closed or its program ended; `None` when Rex does not
+/// say: it cannot be read, or the pane is the caller's own, as when a worker
+/// looks at itself.
+async fn ended(block : String) -> Bool? {
+  match on_pane(block, ["block", "call", "-b", block, "process"]) {
+    Some({ code: 3, .. }) => Some(true)
+    Some({ code: 0, out, .. }) => {
+      let process = @json.parse(out) catch { _ => return None }
+      match field(process, "last_exit") {
+        Some(Object(_)) => Some(true)
+        Some(Null) => Some(false)
+        _ => None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+/// What `block`'s method `name` answers; `None` when Rex answers nothing: the
+/// pane may be gone, or not be read (`ended` tells).
 async fn call(block : String, name : String) -> Json? {
   match on_pane(block, ["block", "call", "-b", block, name]) {
     Some({ code: 0, out, .. }) => Some(@json.parse(out)) catch { _ => None }

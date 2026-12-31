@@ -867,11 +867,26 @@ const MUTE : Int64 = 30000
 /// another engine at a limit; else records the news for its director.
 async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
   let id = worker.id
-  if worker.state == "done" && missing(worker.block) {
-    self.set(id, "block = ''", [], when="state = 'done' AND block = ?", args=[
+  if worker.state is ("done" | "exited") && missing(worker.block) {
+    self.set(id, "block = ''", [], when="state = ? AND block = ?", args=[
+      Text(worker.state),
       Text(worker.block),
     ])
     |> ignore
+    return
+  }
+  if worker.state == "exited" {
+    // It was taken for gone, and its engine runs.
+    if ended(worker.block) is Some(false) {
+      self.set(
+        id,
+        "state = 'working', told = 0, nudged = 0, idle_since = NULL",
+        [],
+        when="state = 'exited' AND block = ?",
+        args=[Text(worker.block)],
+      )
+      |> ignore
+    }
     return
   }
   // The process that was opening its pane was killed.
@@ -884,15 +899,12 @@ async fn Crew::tend(self : Crew, worker : Worker) -> Unit {
     return
   }
   let live = "state IN ('working', 'asking', 'blocked', 'silent', 'limited')"
-  guard call(worker.block, "program_status") is Some(status) else {
+  guard ended(worker.block) is Some(over) else { return }
+  if over {
     self.news(id, "exited", from=live)
     return
   }
-  if call(worker.block, "process") is Some(process) &&
-    field(process, "last_exit") is Some(Object(_)) {
-    self.news(id, "exited", from=live)
-    return
-  }
+  guard call(worker.block, "program_status") is Some(status) else { return }
   match @crew.status(status) {
     Some("working") => {
       // A person answered in the pane, or the engine went on by itself.
@@ -1020,9 +1032,12 @@ async fn Crew::answer(
 }
 
 ///|
-/// Tend active panes together, skipping the crew's closed reports.
+/// Tend active panes together, and those of the exited, skipping the crew's
+/// closed reports.
 async fn Crew::tend_all(self : Crew) -> Unit {
-  let workers = self.mine(when="state != 'queued' AND \{active}")
+  let workers = self.mine(
+    when="state != 'queued' AND (\{active} OR state = 'exited' AND block != '')",
+  )
   @async.with_task_group(group => {
     for worker in workers {
       group.spawn_bg(() => {
