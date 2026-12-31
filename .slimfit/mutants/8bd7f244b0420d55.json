@@ -1,0 +1,34 @@
+{
+  "tree": "00b854ed985dba00c17678fc6c9287e1303ac304+d1fba762150c532c",
+  "picker": "ringmaster-worker-175",
+  "author": "ringmaster-director",
+  "picks": {
+    "moonbit": [
+      {
+        "name": "service/crew.mbt:870:42: replace && with || in Crew::tend [m-65fd361e7ae73f4d]",
+        "why": "a done or exited worker whose pane is still open would lose its pane, so it could never be told more or taken back",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/crew.mbt:880:8: replace ended(worker.block) is Some(false) with true in Crew::tend [m-6ee8edc10f60773c]",
+        "why": "an exited worker would be called working again though its program ended or Rex does not say",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/outside.mbt:210:35: replace true with false in ended [m-1c188cb569c942d0]",
+        "why": "a pane closed in Rex would read as a running program, and its worker never as exited",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "service/outside.mbt:214:33: replace true with false in ended [m-b3d330e03dbf84d0]",
+        "why": "a program that ended in an open pane would read as running, and its worker never as exited",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 42
+}
