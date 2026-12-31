@@ -53,12 +53,17 @@ async fn run(args : Array[String]) -> (Int32, String, String) {
 
 ///|
 async test "doctor answers its findings, exit 0" {
-  let root = @scratch.dir("db")
-  defer @async.protect_from_cancel(() => @scratch.remove(root))
-  // The store's directory is made.
-  let (code, out, err) = run(["doctor", "--db", "\{root}/data/ringmaster.db"])
-  assert_eq((code, err), (0, ""))
-  assert_eq(@json.parse(out), { "findings": [] })
+  with_crew(env => {
+    // The stand-ins alone: what this host has or lacks is not the test's.
+    let env = env.with_only(["rex", "stablehand", "rolesmith"], [
+      "codex", "agy", "claude", "kimi",
+    ])
+    // The store's directory is made.
+    let db = "\{env.standin}/data/ringmaster.db"
+    let (code, out, err) = env.run(["doctor", "--db", db])
+    assert_eq((code, err), (0, ""))
+    assert_eq(@json.parse(out), { "findings": [] })
+  })
 }
 
 ///|
